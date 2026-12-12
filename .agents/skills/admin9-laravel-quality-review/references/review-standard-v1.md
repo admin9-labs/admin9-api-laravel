@@ -1,200 +1,44 @@
 # Laravel 13 中后台审查检查清单 v1
 
-Use this file to choose review scope, gather evidence, and classify supported risk for Admin9 API Laravel work. It is a project-local checklist, not a scoring rubric, maturity model, certification standard, Laravel official convention, or third-party package convention.
+Use these as starting points, not permanent requirements. Check the current code and the intended change. Paths are repository-relative; unqualified test class names refer to `tests/Feature/`.
 
-## Contents
+## JWT isolation
 
-- [Checklist boundaries](#checklist-boundaries)
-- [Evidence checklist](#evidence-checklist)
-- [Review scope checklist](#review-scope-checklist)
-- [Risk classification](#risk-classification)
-- [Coverage and finding format](#coverage-and-finding-format)
+Compare `routes/admin.php` and `routes/api.php` with `config/auth.php`. Domains and prefixes select routes, not identities. Can a `User` and a `Member` with the same numeric ID access or refresh across guards? Check `guard`, provider claim `prv`, `auth_version` and account status on **both** paths. Refresh sits outside normal auth middleware; compare `app/Http/Middleware/EnsureJwtAuthenticationVersion.php` with `app/Support/Auth/RefreshJwtToken.php` (`GuardIsolationTest`, `JwtRefreshTest`).
 
-## Checklist boundaries
+For Member session changes, distinguish legacy tokens without `sid` from invalid or revoked sessions. Check replacement recovery and logout against `MemberAuthSessionTest` and `MemberRefreshRecoveryTest`; do not assume Admin shares Member recovery semantics.
 
-- Use each item as an inspection prompt, not as a mandatory architecture prescription.
-- Report only risks supported by concrete evidence and explain the impact.
-- Record missing or insufficient evidence as `Unknown`; do not treat it as a defect.
-- Do not total checked items, assign weights, calculate scores, define maturity bands, or use checklist coverage as a pass/fail result.
-- Do not judge architecture quality by whether the repository has `Services`, `Repositories`, Actions, DDD layers, or another preferred directory layout.
-- Evaluate boundaries by behavior, coupling, cohesion, change cost, testability, and demonstrated risk in this repository.
-- Do not call a personal preference a best practice. Identify the applicable Laravel official convention, third-party package convention, or explicit project design source.
+## Admin permissions
 
-## Evidence checklist
+Trace the route's `permission:...,admin` through `bootstrap/app.php`, `Gate::before` in `app/Providers/AppServiceProvider.php` and `app/Models/User.php`. Compare menu or action checks in `app/Support/Admin/AdminPermissionChecker.php` where relevant. Menu visibility does not establish endpoint access.
 
-Keep different kinds of support explicit in each finding:
+- Distinguish a missing assignment from a missing, inactive or wrong-guard permission. For an active Admin permission, check role and direct grants. `super-admin` can bypass assignment, not a disabled definition or business validation. A missing definition returns `null` from the Gate hook; check the final decision (`AdminPermissionMiddlewareTest`, `tests/Unit/AdminPermissionCheckerTest.php`).
+- For deletion, check menu, role **and direct user** references in `app/Http/Controllers/Api/Admin/PermissionController.php` (`AdminPermissionManagementTest`). For account or role changes, check reserved-role protections and the last active super-admin across disable, delete and role removal (`AdminUserSafetyTest`, `AdminRoleSafetyTest`).
 
-| Evidence kind | What qualifies | How to report it |
-|---|---|---|
-| Repository fact | Current code, config, migration, route, test, dependency lockfile, schema, or command output | Cite `path:line` or `path:line-line`; quote command output only when needed |
-| Laravel official convention | Version-matched Laravel documentation | Name the topic/source; use Boost `search-docs` first when available |
-| Third-party convention | Documentation or source matching the installed package version | Name the package, version, and source |
-| Project design | Explicit user requirement, repository documentation, or a consistent local decision | Cite the requirement or repository path |
-| Reviewer inference | Reasoning derived from cited evidence | Label it as inference and explain the causal link |
-| Unknown | Missing, inaccessible, stale, conflicting, or insufficient evidence | State what could not be established and what evidence would resolve it |
+## Mitoop responses and queries
 
-Use direct current-repository evidence first for claims about current behavior. Use explicit project sources for intended design, official Laravel documentation for framework conventions, and version-matched package sources for third-party conventions. A generic opinion does not outrank concrete project evidence.
+- Compare the actual resource or exception response with `ResourceResponseContractTest` and `ApiErrorContractTest`. Check HTTP status separately from payload `code` and domain `error_code`, object versus array shape for empty `data` or `errors`, and `request_id` against `X-Request-Id`. `AdminPaginationMetadataTest` distinguishes paginated `meta` from deliberately complete bounded catalogs.
+- Trace validated input into `app/Http/Filters/`. For example, follow `ListMembersRequest` through `MemberController::index` to `MemberFilter`. Check early validation failures before business checks, literal `%`, `_` and backslash searches with `Like`/`LikeAny`, and whether OR searches stay grouped with other filters (`NativePackageIntegrationTest`, `AdminListInputValidationTest`, `AdminMemberManagementTest`, `DictionaryManagementTest`). For suspected N+1s, compare growth with distinct relations as in `AdminQueryGrowthTest`.
 
-Confidence can be `High`, `Medium`, or `Low`, but it describes evidence strength only:
+## OpenAPI contracts
 
-- **High**: multiple direct artifacts or an authoritative source plus matching repository evidence support the claim.
-- **Medium**: direct evidence supports the claim, but inspection coverage is partial.
-- **Low**: evidence is narrow and the conclusion relies substantially on inference.
+Compare affected methods, destinations, security, inputs, response schemas and stable `operationId` values against `docs/client-api.json` and `docs/admin-api.json`. Check route selection in `app/Providers/AppServiceProvider.php` and resolve `$ref` within each document (`OpenApiPartitionTest`). Two intentional exceptions matter:
 
-Confidence is not a score and does not indicate repository maturity.
+- `system-settings.public` appears in both documents, uses the client origin even in Admin and has no authentication requirement (`app/Support/OpenApi/ApiDocumentRouting.php`, `OpenApiRoutingTest`).
+- Selected PUT operations have PATCH aliases without a new `operationId`. Compare `addPatchAliases` in `app/Support/AdminApiOpenApiContract.php` with `OpenApiDocsTest` before reporting a missing ID.
 
-## Review scope checklist
+Read-only: inspect existing JSON, diffs, transformers and assertions. Freshness remains `Unknown` without matching export evidence. In `composer.json`, `docs:api:check` runs `docs:api` **before** `git diff --exit-code` against the index. Only regenerate with authorized writes to both files and a suitable already-migrated database (`README.md`); preserve existing edits. A nonzero diff alone does not identify who changed the contract.
 
-Select the areas relevant to the user's requested scope. For each selected area, record `Reviewed`, `Not applicable`, or `Unknown` and cite the evidence used.
+## Concurrency
 
-### Project context and boundaries
+Check each competing operation's expected outcome and the final stored state. For example, concurrent attempts to disable the last two active super-admins should leave one active and reject one request (`tests/Integration/MySql/AdminSuperAdminConcurrencyTest.php`). Check lock scope, transaction order and rechecks against the matching case in `tests/Integration/MySql/`. Even `JwtRefreshConcurrencyTest` uses SQLite workers; it cannot establish MySQL locking behavior.
 
-- Confirm installed PHP, Laravel, and package versions from current dependency files.
-- Inspect route, controller, request, resource, policy, model, job, listener, and provider boundaries that participate in the reviewed flow.
-- Look for unnecessary coupling, unclear ownership, duplicated rules, or framework layers that obscure behavior.
-- Judge extraction or layering by demonstrated complexity and change pressure, not by a required Service/Repository/DDD shape.
+Look for local or CI results covering the relevant case, revision and database environment. Without matching run evidence, report MySQL concurrency as `Unknown`, not passed or failed.
 
-### Routes and API contracts
+**Destructive:** `composer test:mysql-concurrency` clears config and uses `phpunit.mysql.xml`; the suite runs `migrate:fresh`. Require explicit authorization to reset a dedicated disposable database and confirm its host and identity. Never use a shared, development or production database. Respect `tests/Support/MySqlConcurrencyDatabaseGuard.php`: testing environment, MySQL 8.0+ (not MariaDB), explicit `MYSQL_CONCURRENCY_DATABASE` with a `_test` segment matching both the configured and connected database. A name alone does not prove isolation.
 
-- Inspect route grouping, middleware, names, parameter binding, and endpoint ownership.
-- Check request/response shape, status codes, pagination, and error behavior against project contracts.
-- Treat API versioning and Eloquent Resources as contextual design choices unless a project or compatibility requirement makes them necessary.
+## Broad coverage
 
-### Authentication, authorization, and security
+Sample representative reads, writes and failure paths across both API boundaries. Follow relevant constraints through migrations, validation, authorization, serialization and tests. Check sensitive data in responses and audit logs, file deletion recovery, queue retries, cache invalidation and scheduled work where applicable. Compare `routes/console.php` and operational guidance in `README.md` with available runtime evidence; a schedule declaration does not show a running worker. Identify what was sampled, inapplicable or unverified.
 
-- Trace authentication and server-side authorization for sensitive actions.
-- Check input trust boundaries, mass assignment, sensitive-field exposure, file handling, configuration safety, secret handling, and applicable throttling.
-- Verify security findings through reachable code paths; do not report theoretical vulnerabilities without showing exposure and impact.
-
-### Data model and migrations
-
-- Inspect schema constraints, foreign keys, indexes, nullability, casts, relationships, and write invariants relevant to the flow.
-- Check migrations for focused intent, safe rollout assumptions, and reversibility where the deployment path requires it.
-- Tie index findings to actual query predicates/orderings and plausible data volume rather than generic indexing preferences.
-
-### Eloquent and performance
-
-- Trace representative list/detail queries for N+1 behavior, unbounded reads, unnecessary payloads, and pagination or batch-processing needs.
-- Check eager loading, selected columns, scopes, chunks, cursors, or caching only where access patterns justify them.
-- Treat performance risk as `Unknown` when traffic, volume, query plans, or runtime evidence is required but unavailable.
-
-### Validation and error handling
-
-- Trace validation, authorization, normalized input, domain invariants, exceptions, and API error responses through representative write paths.
-- Evaluate Form Requests or other abstractions by consistency and behavior, not by their mere presence.
-- Distinguish malformed input, authorization failure, business conflict, and system failure when the API contract depends on it.
-
-### Queues, cache, and scheduling
-
-- Inspect slow or retryable side effects for queue suitability, idempotency, timeout, retry/backoff, and failed-job behavior.
-- Inspect cache invalidation, lock scope, and stale-data consequences where caching or concurrency is present.
-- Inspect scheduled work for overlap, duplicate side effects, and deployment/runtime assumptions.
-- Mark the area `Not applicable` when the reviewed scope has no such behavior.
-
-### Tests
-
-- Inspect relevant feature and unit tests, factories, fakes, and database isolation.
-- Look for happy paths, authorization failures, validation failures, important edge cases, and regression coverage for the reviewed risk.
-- Do not claim a missing test until the relevant test locations and naming variants have been searched.
-- A test count or directory presence alone does not establish quality.
-
-### Configuration, deployment, and observability
-
-- Check env/config separation, config-cache compatibility, logs with actionable context, and required queue/scheduler process assumptions.
-- Review health checks, failure diagnostics, and deployment-sensitive behavior when they are in scope.
-- Keep infrastructure conclusions `Unknown` when deployment configuration or runtime evidence is outside the repository.
-
-### Maintainability and local consistency
-
-- Inspect naming, type declarations, duplication, method complexity, magic strings, dead paths, and consistency with nearby code.
-- Prefer existing useful Laravel and repository primitives before introducing abstractions.
-- Recommend extraction only when it clarifies ownership, reduces meaningful duplication, improves testability, or addresses concrete change risk.
-- Separate style polish from behavior, security, correctness, and operational risk.
-
-## Risk classification
-
-P0-P3 labels prioritize supported findings. They are not points, grades, maturity bands, or proof that the repository passes or fails the checklist.
-
-### P0 - immediate blocker
-
-Use P0 only when direct evidence shows an immediate critical condition, such as:
-
-- An exploitable security vulnerability on a reachable path.
-- A sensitive administrative action without effective server-side authentication or authorization.
-- Likely data loss or corruption during normal operation.
-- Broken production boot, routing, migration, or core workflow.
-- A committed secret or direct sensitive-data exposure.
-
-### P1 - high risk
-
-Use P1 when evidence shows serious near-term correctness, security, or operational risk, such as:
-
-- A systemic authorization gap affecting important resources.
-- A core write path broadly trusts unvalidated input.
-- Missing constraints or concurrency controls can violate critical data invariants.
-- A demonstrable high-use N+1 or unbounded query creates material production risk.
-- Queue, job, or scheduled behavior can duplicate critical side effects.
-- A core path has a regression-prone behavior gap with no relevant test protection.
-
-### P2 - material but non-urgent risk
-
-Use P2 when evidence shows a maintainability, consistency, performance, or secondary correctness problem with meaningful impact, such as:
-
-- Conflicting boundaries or duplication make likely changes unsafe or expensive.
-- A non-critical API path has inconsistent response or error behavior.
-- A secondary flow lacks important failure or edge-case coverage.
-- A query or model issue is likely to degrade with evidenced usage patterns.
-- A verified framework or package convention mismatch creates concrete maintenance or runtime risk.
-
-### P3 - low risk or polish
-
-Use P3 for localized cleanup with limited impact, such as:
-
-- Naming or style inconsistency.
-- Minor duplication without current correctness risk.
-- A low-risk readability improvement.
-- Non-blocking convention alignment.
-
-When severity is uncertain, state the uncertainty and evidence needed instead of inflating the priority. Do not derive an overall verdict from the number of findings in each severity.
-
-## Coverage and finding format
-
-For a full-repository review, consider at least these surfaces when present and relevant:
-
-- `composer.json` and dependency lockfiles
-- `routes/web.php`, `routes/api.php`, and `routes/admin.php`
-- `bootstrap/app.php` and `config/`
-- `app/Http/Controllers`, `app/Http/Requests`, and `app/Http/Resources`
-- `app/Models`, `app/Policies`, and `app/Providers`
-- `app/Jobs`, `app/Listeners`, `app/Console`, and scheduled commands
-- `database/migrations`, `database/factories`, and `database/seeders`
-- `tests/Feature` and `tests/Unit`
-
-Use `php artisan route:list --except-vendor` when route evidence is needed. Follow the selected mode's mutation boundary when running commands.
-
-Record coverage without grading it:
-
-```markdown
-| Area | Status | Evidence or limitation |
-|---|---|---|
-| Authorization | Reviewed | `routes/admin.php:...`, `app/Policies/...` |
-| Queue behavior | Not applicable | No queued side effect in the reviewed flow |
-| Production runtime | Unknown | Deployment configuration was unavailable |
-```
-
-Use this finding format and omit source labels that genuinely do not apply:
-
-```markdown
-- Finding: short, testable title
-  - Severity: P0/P1/P2/P3
-  - Confidence: High/Medium/Low
-  - Repository fact: `path:line-line` - direct evidence
-  - Laravel official convention: verified source or not applicable
-  - Third-party convention: verified package source or not applicable
-  - Project design: explicit source or not established
-  - Reviewer inference: why the evidence creates risk
-  - Impact: user, business, security, operational, or engineering consequence
-  - Recommendation: smallest useful remediation
-```
-
-For unsupported areas, report `Unknown` separately rather than manufacturing a finding.
+For schema or data changes, check forward migrations against an existing installation, not just a fresh schema. Check that custom grants and menu bindings survive and that legacy Member tokens can still establish sessions on refresh where relevant (`IntegratedFeatureMigrationsTest`). Distinguish schema rollback from data recovery: recreating the historical media table does not restore its rows. Check backup and restore evidence against `README.md` before claiming reversibility.

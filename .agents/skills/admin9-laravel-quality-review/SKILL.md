@@ -1,129 +1,34 @@
 ---
 name: admin9-laravel-quality-review
-description: "Explicit-invocation repository checklist for Admin9 API Laravel quality work. Use only when the user invokes `$admin9-laravel-quality-review` and requests a review, remediation plan, fix, or verification pass grounded in project evidence, P0-P3 risk, and Unknowns. Do not use it as a maturity score, pass/fail standard, Laravel-official convention, third-party package convention, or general architecture authority."
+description: "Use only when explicitly invoked as `$admin9-laravel-quality-review` for an evidence-based Admin9 API Laravel review, remediation plan, scoped fix, or verification."
 ---
 
 # Admin9 Laravel Quality Review
 
-Use this project skill as a reusable inspection checklist for Laravel 13 reviews and follow-up work. It helps gather evidence consistently and triage risk; it does not score the repository, certify maturity, or decide that one architecture is universally correct.
+## Scope and permissions
 
-## Authority boundary
+Default to read-only. A review or plan allows inspection, not edits, generated files, cache changes, or database writes. For a plan, pair supported findings with the smallest change and a way to verify it.
 
-- Treat the checklist as project-local process guidance only.
-- Do not present checklist items as Laravel official guidance, third-party package requirements, industry consensus, or proof of architecture quality.
-- Do not infer maturity from the presence or absence of `Services`, `Repositories`, Actions, DDD layers, or any other directory pattern.
-- Do not present personal preferences as best practices. Tie a convention claim to version-matched documentation, an explicit project decision, or concrete risk evidence.
-- Limit conclusions to supported findings, observed strengths, and `Unknown` areas. Do not derive a score, maturity band, or pass/fail verdict from checklist coverage.
+Only implement fixes when explicitly requested. If asked to review, fix and verify, continue without a new approval between steps. Check the current diff, preserve others' changes and limit fixes to the authorized findings or target. Stop at an unclear boundary. Do not infer permission for dependency changes, staging, commits, pushes or deployment.
 
-## Required reference
+Authorized test runs may include automatic migrations in a verified isolated, disposable SQLite test database (`phpunit.xml` defaults to `:memory:`). Check for connection overrides and stop if isolation is uncertain. Outside that exception, migrations and destructive database operations require explicit authorization.
 
-Read `references/review-standard-v1.md` before every review, remediation plan, fix, or verification pass. Use it only as the review-scope, evidence, and risk checklist.
+Check command side effects first. In particular, **`composer docs:api:check` and `composer check` rewrite both API documents**. Never run them in read-only work. Before MySQL integration tests, consult [Concurrency](references/review-standard-v1.md#concurrency).
 
-Also use the project `laravel-best-practices` skill whenever reviewing or changing Laravel PHP code. That skill remains guidance rather than a substitute for version-matched official or package documentation.
+For Laravel PHP work, use `laravel-best-practices` and follow the repository instructions for documentation, testing and Pint. For behavior changes, add or update regression coverage. Verify the affected paths first, broadening only as warranted. Do not let a formatter or generator overwrite unrelated work.
 
-## Mode selection
+## Choose the evidence
 
-Choose exactly one mode from the user's request:
+Trace the requested behavior through its callers and relevant tests. For a local question, read only matching sections as needed: [JWT isolation](references/review-standard-v1.md#jwt-isolation), [Admin permissions](references/review-standard-v1.md#admin-permissions), [Mitoop responses and queries](references/review-standard-v1.md#mitoop-responses-and-queries), [OpenAPI contracts](references/review-standard-v1.md#openapi-contracts) or [Concurrency](references/review-standard-v1.md#concurrency). For a full review, start with [Broad coverage](references/review-standard-v1.md#broad-coverage).
 
-1. **Read-only review mode**
-   - Do not edit files, create documentation, run migrations, or commit.
-   - Inspect the requested scope and report evidence-backed risks, strengths, and `Unknown` areas.
-   - Do not assign scores, maturity bands, or checklist-based approval status.
-2. **Optimization planning mode**
-   - Stay read-only.
-   - Convert supported findings into a phased plan with expected tests and risk controls.
-3. **Fix mode**
-   - Edit only when the user explicitly requests implementation.
-   - Bind changes to specific findings or a clearly scoped target.
-   - Prefer small, reversible changes that match verified repository and Laravel conventions.
-   - Add or update tests when behavior changes.
-4. **Verification mode**
-   - Re-check impacted findings unless the user requests a full review.
-   - Compare before-and-after evidence when available.
-   - Do not generalize narrow verification into repository-wide quality claims.
+- **Repository fact**: cite current `path:line` or observed command results. A test assertion describes an expectation, not a passing run. Search relevant alternatives before claiming absence.
+- **Project design**: cite the requirement or documented decision. A single implementation is not a mandate.
+- **Laravel convention**: use version-matched official documentation via Boost `search-docs` when available. **Third-party behavior**: check documentation or source matching the installed version. This local checklist cannot establish either claim.
+- **Reviewer inference**: explain how the facts lead to the impact. Assess behavior and change cost, not directory layout, layer names or personal preference.
+- **Unknown**: separate insufficient, conflicting or stale evidence from defects. Say what would resolve a material gap.
 
-## Documentation discipline
+## Report
 
-For Laravel behavior, syntax, or convention claims, use Laravel Boost `search-docs` first when available. Scope it to the relevant installed package, usually `laravel/framework`, and use topic-based queries such as `form request validation`, `authorization policies`, `eloquent resources`, `queue timeouts`, or `database testing`.
+Lead with supported findings in risk order: **P0** immediate critical blocker (e.g. reachable unauthorized sensitive action or imminent data loss), **P1** serious near-term risk to a core flow or invariant, **P2** material but non-urgent regression or maintenance risk, **P3** localized low-impact issue. Do not inflate uncertain severity or derive scores, maturity bands or checklist pass/fail verdicts.
 
-For third-party behavior or conventions, use documentation or source that matches the installed package version. If the appropriate source cannot be checked, mark the claim `Unknown` or clearly label it as reviewer inference.
-
-## Evidence discipline
-
-Use the source closest to each claim and keep these labels distinct:
-
-- **Repository fact**: current code, config, migration, route, test, dependency lockfile, schema, or command output. Cite source files as `path:line` or `path:line-line`.
-- **Laravel official convention**: version-matched Laravel documentation, verified with `search-docs` when available.
-- **Third-party convention**: version-matched package documentation or source.
-- **Project design**: explicit user requirements, repository documentation, or a consistent local decision supported by concrete paths.
-- **Reviewer inference**: a reasoned conclusion from cited facts; explain the reasoning and do not phrase it as authority.
-- **Unknown**: evidence is missing, inaccessible, stale, or too narrow to decide.
-
-Prioritize direct current-repository evidence, then the explicit project design source relevant to the decision, then version-matched framework or package sources. Use reviewer inference last. Do not report an absent pattern until the relevant locations have been searched, and do not turn incomplete coverage into a defect.
-
-## Review workflow
-
-1. Read `references/review-standard-v1.md`.
-2. Confirm the requested scope, mode, current diff, and dirty-work boundaries.
-3. Inventory only the repository surfaces needed for the requested review; use the reference's broader surface for a full-repository review.
-4. Inspect route and controller boundaries before evaluating API behavior.
-5. Inspect representative write paths before evaluating validation, authorization, transactions, and side effects.
-6. Inspect representative read/list paths before evaluating Eloquent performance.
-7. Inspect relevant tests before claiming a regression gap.
-8. Verify framework and package convention claims against the appropriate authority.
-9. Classify supported risks as P0-P3, without converting severity counts into a score or maturity verdict.
-10. Record uninspected or unsupported areas as `Unknown`.
-
-## Review output contract
-
-Use this structure for a full review, adapting detail to the requested scope:
-
-```markdown
-## Scope and mode
-- Mode: Read-only review
-- Reviewed: ...
-- Not reviewed / unavailable: ...
-
-## Risk summary
-- P0: ...
-- P1: ...
-- P2: ...
-- P3: ...
-
-## Findings
-- Finding: ...
-  - Severity: P0/P1/P2/P3
-  - Repository fact: `path:line-line` - ...
-  - Convention or project design source: Laravel official / third-party / project design / none
-  - Reviewer inference: ...
-  - Impact: ...
-  - Recommendation: ...
-
-## Observed strengths
-- Repository fact: `path:line-line` - ...
-
-## Checklist coverage
-| Area | Status | Evidence or limitation |
-|---|---|---|
-| ... | Reviewed / Not applicable / Unknown | ... |
-
-## Unknown / limitations
-- ...
-
-## Prioritized next steps
-1. ...
-```
-
-Do not add an overall numeric score, category weights, maturity band, or checklist-derived pass/fail verdict.
-
-## Fix workflow
-
-When executing fixes:
-
-1. Restate the selected findings and allowed write scope.
-2. Check sibling patterns and current documentation before editing.
-3. Use Artisan generators for new Laravel classes when appropriate.
-4. Keep migrations, controllers, requests, policies, resources, and tests aligned where the change crosses those boundaries.
-5. Run the narrowest relevant tests first.
-6. Run `vendor/bin/pint --dirty --format agent` after PHP changes.
-7. Report changed files, verification commands, and remaining P0-P2 risks or `Unknown` areas.
+For a focused review, give the trigger, evidence, impact and smallest remedy per finding, then relevant `Unknown` items. If none are substantiated, say so within scope. Skip empty sections. For a broad review, summarize coverage, strengths and priorities. After fixes or verification, report changes, actual checks and results, and remaining risks without extrapolating beyond the paths checked.
