@@ -243,16 +243,16 @@ class AdminSuperAdminConcurrencyTest extends TestCase
         $created = $this->postJson(ApiRouting::path('/admin/roles'), [
             'name' => 'canonical-permission-role',
             'permissions' => ['DYNAMIC.CANONICAL.VIEW'],
-        ], $headers)->assertOk()->assertJsonPath('data.role.permissions.0.name', $permission->name);
-        $roleId = $created->json('data.role.id');
+        ], $headers)->assertOk()->assertJsonPath('data.permissions.0.name', $permission->name);
+        $roleId = $created->json('data.id');
 
         $this->putJson(ApiRouting::path("/admin/roles/{$roleId}/permissions"), [
             'permissions' => ['DYNAMIC.CANONICAL.VIEW'],
-        ], $headers)->assertOk()->assertJsonPath('data.role.permissions.0.name', $permission->name);
+        ], $headers)->assertOk()->assertJsonPath('data.permissions.0.name', $permission->name);
 
         $this->patchJson(ApiRouting::path("/admin/roles/{$roleId}"), [
             'permissions' => ['DYNAMIC.CANONICAL.VIEW'],
-        ], $headers)->assertOk()->assertJsonPath('data.role.permissions.0.name', $permission->name);
+        ], $headers)->assertOk()->assertJsonPath('data.permissions.0.name', $permission->name);
     }
 
     public function test_permission_deletion_serializes_concurrent_role_update(): void
@@ -379,11 +379,11 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 scenario: "menu-cycle-round-{$round}",
                 targetIds: [$page->id, $directory->id],
                 requests: [
-                    $this->request('PUT', ApiRouting::path("/admin/menus/{$page->id}"), $token, [
+                    $this->request('PATCH', ApiRouting::path("/admin/menus/{$page->id}"), $token, [
                         'type' => Menu::TYPE_PAGE,
                         'parent_id' => $directory->id,
                     ]),
-                    $this->request('PUT', ApiRouting::path("/admin/menus/{$directory->id}"), $token, [
+                    $this->request('PATCH', ApiRouting::path("/admin/menus/{$directory->id}"), $token, [
                         'type' => Menu::TYPE_BUTTON,
                         'parent_id' => $page->id,
                     ]),
@@ -442,17 +442,16 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 ],
             );
 
-            $statuses = array_column($results, 'status');
-            sort($statuses);
-            $this->assertSame([200, 422], $statuses, json_encode($results, JSON_THROW_ON_ERROR));
-
             $parentExists = Menu::query()->whereKey($parent->id)->exists();
             $child = Menu::query()->where('code', $childCode)->first();
 
             if ($parentExists) {
+                $this->assertSame([409, 200], array_column($results, 'status'), json_encode($results, JSON_THROW_ON_ERROR));
                 $this->assertInstanceOf(Menu::class, $child);
                 $this->assertSame($parent->id, $child->parent_id);
             } else {
+                $this->assertSame([200, 422], array_column($results, 'status'), json_encode($results, JSON_THROW_ON_ERROR));
+                $this->assertNotEmpty($results[1]['body']['errors']['parent_id']);
                 $this->assertNull($child);
             }
         }
@@ -480,16 +479,12 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 scenario: "menu-delete-reparent-round-{$round}",
                 targetIds: [$targetParent->id],
                 requests: [
-                    $this->request('PUT', ApiRouting::path("/admin/menus/{$page->id}"), $token, [
+                    $this->request('PATCH', ApiRouting::path("/admin/menus/{$page->id}"), $token, [
                         'parent_id' => $targetParent->id,
                     ]),
                     $this->request('DELETE', ApiRouting::path("/admin/menus/{$targetParent->id}"), $token),
                 ],
             );
-
-            $statuses = array_column($results, 'status');
-            sort($statuses);
-            $this->assertSame([200, 422], $statuses, json_encode($results, JSON_THROW_ON_ERROR));
 
             $page->refresh();
             $this->assertTrue(Menu::query()
@@ -498,8 +493,11 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 ->exists());
 
             if (Menu::query()->whereKey($targetParent->id)->exists()) {
+                $this->assertSame([200, 409], array_column($results, 'status'), json_encode($results, JSON_THROW_ON_ERROR));
                 $this->assertSame($targetParent->id, $page->parent_id);
             } else {
+                $this->assertSame([422, 200], array_column($results, 'status'), json_encode($results, JSON_THROW_ON_ERROR));
+                $this->assertNotEmpty($results[0]['body']['errors']['parent_id']);
                 $this->assertSame($originalParent->id, $page->parent_id);
             }
         }
@@ -661,6 +659,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
             $roleWriteResult['body']['message'] ?? null,
             $resultDiagnostics,
         );
+        $this->assertSame([$roleWriteResult['body']['message']], $roleWriteResult['body']['errors']['permissions'] ?? null, $resultDiagnostics);
         $this->assertSame(409, $directAssignmentResult['status'], $resultDiagnostics);
         $this->assertFalse($directAssignmentResult['body']['success'] ?? true, $resultDiagnostics);
         $this->assertSame('23000', $directAssignmentResult['body']['sql_state'] ?? null, $resultDiagnostics);

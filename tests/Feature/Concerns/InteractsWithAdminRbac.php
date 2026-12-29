@@ -4,7 +4,7 @@ namespace Tests\Feature\Concerns;
 
 use App\Models\Permission;
 use App\Models\User;
-use App\Support\ApiRouting;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -13,7 +13,7 @@ trait InteractsWithAdminRbac
 {
     protected function adminTokenFor(User $user): string
     {
-        $response = $this->postJson(ApiRouting::path('/admin/auth/login'), [
+        $response = $this->postJson(route('admin.auth.login'), [
             'email' => $user->email,
             'password' => 'password',
         ])->assertOk();
@@ -66,7 +66,7 @@ trait InteractsWithAdminRbac
             'group' => $attributes['group'] ?? str($name)->beforeLast('.')->toString(),
             'description' => $attributes['description'] ?? null,
             'sort' => $attributes['sort'] ?? 0,
-            'is_system' => $attributes['is_system'] ?? false,
+            ...Arr::only($attributes, ['is_system']),
             'is_active' => $attributes['is_active'] ?? true,
             'updated_at' => now(),
         ]);

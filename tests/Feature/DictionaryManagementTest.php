@@ -48,11 +48,11 @@ class DictionaryManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.dictionary_type.code', 'status')
-            ->assertJsonPath('data.dictionary_type.is_active', true)
+            ->assertJsonPath('data.code', 'status')
+            ->assertJsonPath('data.is_active', true)
             ->assertHeader('X-Request-Id');
 
-        $typeId = $createType->json('data.dictionary_type.id');
+        $typeId = $createType->json('data.id');
         $this->assertIsInt($typeId);
 
         $this->postJson(ApiRouting::path('/admin/dictionary-types'), [
@@ -74,10 +74,10 @@ class DictionaryManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.dictionary_item.code', 'enabled')
-            ->assertJsonPath('data.dictionary_item.type.code', 'status');
+            ->assertJsonPath('data.code', 'enabled')
+            ->assertJsonPath('data.type.code', 'status');
 
-        $itemId = $enabled->json('data.dictionary_item.id');
+        $itemId = $enabled->json('data.id');
         $this->assertIsInt($itemId);
 
         $this->postJson(ApiRouting::path('/admin/dictionary-items'), [
@@ -117,8 +117,8 @@ class DictionaryManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.dictionary_item.name', '已启用')
-            ->assertJsonPath('data.dictionary_item.is_active', false);
+            ->assertJsonPath('data.name', '已启用')
+            ->assertJsonPath('data.is_active', false);
 
         /** @var Activity $activity */
         $activity = Activity::query()
@@ -183,14 +183,14 @@ class DictionaryManagementTest extends TestCase
                 'name' => 'Metadata shape',
                 'code' => 'meta_shape_'.$index,
                 'meta' => $meta,
-            ], $headers)->assertOk()->assertJsonPath('data.dictionary_item.meta', $meta);
+            ], $headers)->assertOk()->assertJsonPath('data.meta', $meta);
 
-            $id = $response->json('data.dictionary_item.id');
+            $id = $response->json('data.id');
             $this->getJson(ApiRouting::adminPath('/dictionary-items/').$id, $headers)
-                ->assertOk()->assertJsonPath('data.dictionary_item.meta', $meta);
+                ->assertOk()->assertJsonPath('data.meta', $meta);
 
             $this->patchJson(ApiRouting::adminPath('/dictionary-items/').$id, ['meta' => $meta], $headers)
-                ->assertOk()->assertJsonPath('data.dictionary_item.meta', $meta);
+                ->assertOk()->assertJsonPath('data.meta', $meta);
 
             $this->assertSame($meta, DictionaryItem::query()->findOrFail($id)->meta);
         }
@@ -220,10 +220,11 @@ class DictionaryManagementTest extends TestCase
         $item = DictionaryItem::factory()->create(['dictionary_type_id' => $type->id]);
 
         $this->deleteJson(ApiRouting::path('/admin/dictionary-types/').$type->id, [], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422)
-            ->assertJsonValidationErrors('dictionary_type');
+            ->assertJsonPath('code', 409)
+            ->assertJsonPath('message', 'Dictionary types with items cannot be deleted.')
+            ->assertJsonCount(0, 'errors');
 
         $this->assertModelExists($type);
         $this->assertModelExists($item);
@@ -347,7 +348,7 @@ class DictionaryManagementTest extends TestCase
 
         $this->deleteJson(ApiRouting::path('/admin/dictionary-types/').$type->id, [], [
             'Authorization' => 'Bearer '.$token,
-        ])->assertUnprocessable();
+        ])->assertConflict();
 
         $this->assertTrue($inserted);
         $this->assertModelExists($type);

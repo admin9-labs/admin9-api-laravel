@@ -15,11 +15,5 @@ return [
         'enabled' => true,
     ],
 
-    'filter' => [
-        'enabled' => true,
-        'pagination' => [
-            'page_size_default' => 15,
-            'page_size_max' => 100,
-        ],
-    ],
+    'filter' => ['enabled' => false],
 ];

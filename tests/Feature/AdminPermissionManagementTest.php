@@ -181,7 +181,7 @@ class AdminPermissionManagementTest extends TestCase
             }
         });
 
-        $this->putJson(ApiRouting::path("/admin/permissions/{$permission->id}"), [
+        $this->patchJson(ApiRouting::path("/admin/permissions/{$permission->id}"), [
             'name' => 'dynamic.after-rename',
         ], ['Authorization' => 'Bearer '.$token])->assertOk();
 
@@ -202,13 +202,13 @@ class AdminPermissionManagementTest extends TestCase
             'sort' => 4294967296,
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('sort');
 
-        $this->putJson(ApiRouting::path("/admin/permissions/{$permission->id}"), [
+        $this->patchJson(ApiRouting::path("/admin/permissions/{$permission->id}"), [
             'sort' => 4294967296,
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('sort');
 
-        $this->putJson(ApiRouting::path("/admin/permissions/{$permission->id}"), [
+        $this->patchJson(ApiRouting::path("/admin/permissions/{$permission->id}"), [
             'sort' => 4294967295,
-        ], $headers)->assertOk()->assertJsonPath('data.permission.sort', 4294967295);
+        ], $headers)->assertOk()->assertJsonPath('data.sort', 4294967295);
     }
 
     public function test_permission_update_uses_current_values_after_validation(): void
@@ -219,11 +219,11 @@ class AdminPermissionManagementTest extends TestCase
             Permission::query()->whereKey($permission->id)->update(['display_name' => 'Concurrent']);
         });
 
-        $this->putJson(ApiRouting::path("/admin/permissions/{$permission->id}"), [
+        $this->patchJson(ApiRouting::path("/admin/permissions/{$permission->id}"), [
             'display_name' => 'Original',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('data.permission.display_name', 'Original');
+            ->assertJsonPath('data.display_name', 'Original');
 
         $this->assertSame('Original', $permission->refresh()->display_name);
     }
@@ -266,9 +266,10 @@ class AdminPermissionManagementTest extends TestCase
         $token = $this->managerTokenFor(['system.permission.delete']);
 
         $this->deleteJson(ApiRouting::path('/admin/permissions/').$permission->id, [], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 409)
+            ->assertJsonPath('message', 'System permissions cannot be deleted.');
 
         $this->assertDatabaseHas('permissions', ['id' => $permission->id]);
     }
@@ -280,9 +281,9 @@ class AdminPermissionManagementTest extends TestCase
         $token = $this->managerTokenFor(['system.permission.delete']);
 
         $this->deleteJson(ApiRouting::path('/admin/permissions/').$permission->id, [], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422)
+            ->assertJsonPath('code', 409)
             ->assertJsonPath('message', 'Assigned permissions cannot be deleted.');
 
         $this->assertDatabaseHas('permissions', ['id' => $permission->id]);
@@ -296,9 +297,9 @@ class AdminPermissionManagementTest extends TestCase
         $token = $this->managerTokenFor(['system.permission.delete']);
 
         $this->deleteJson(ApiRouting::path('/admin/permissions/').$permission->id, [], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422)
+            ->assertJsonPath('code', 409)
             ->assertJsonPath('message', 'Assigned permissions cannot be deleted.');
 
         $this->assertModelExists($permission);
@@ -313,9 +314,9 @@ class AdminPermissionManagementTest extends TestCase
         $token = $this->managerTokenFor(['system.permission.delete']);
 
         $this->deleteJson(ApiRouting::path('/admin/permissions/').$permission->id, [], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422)
+            ->assertJsonPath('code', 409)
             ->assertJsonPath('message', 'Permissions used by menus cannot be deleted. Detach the menus first.');
 
         $this->assertModelExists($permission);
@@ -347,8 +348,8 @@ class AdminPermissionManagementTest extends TestCase
             'permission_ids' => [],
         ], ['Authorization' => 'Bearer '.$managerToken])
             ->assertOk()
-            ->assertJsonPath('data.menu.permission_ids', [])
-            ->assertJsonPath('data.menu.permission_names', []);
+            ->assertJsonPath('data.permission_ids', [])
+            ->assertJsonPath('data.permission_names', []);
 
         $this->getJson(ApiRouting::path('/admin/menus/tree'), ['Authorization' => 'Bearer '.$viewerToken])
             ->assertOk()

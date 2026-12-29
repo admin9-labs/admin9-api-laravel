@@ -15,7 +15,6 @@ use App\Http\Resources\Admin\MemberResource;
 use App\Http\Resources\Admin\MemberResourceCollection;
 use App\Models\Member;
 use App\Models\User;
-use Illuminate\Http\JsonResponse;
 
 class MemberController extends Controller
 {
@@ -23,61 +22,60 @@ class MemberController extends Controller
 
     public function index(ListMembersRequest $request): MemberResourceCollection
     {
-        $validated = $request->validated();
-        $members = Member::query()
-            ->filter(MemberFilter::class, $validated)
-            ->paginate($validated['per_page'] ?? null);
-
-        return new MemberResourceCollection($members);
+        return new MemberResourceCollection(
+            Member::query()
+                ->filter(MemberFilter::class, $request->validated())
+                ->paginate(...$request->pagination())
+        );
     }
 
-    public function store(StoreMemberRequest $request): JsonResponse
+    public function store(StoreMemberRequest $request): MemberResource
     {
         /** @var User $actor */
         $actor = $request->user('admin');
         $member = $this->manageMember->create($request->validated(), $actor);
 
-        return $this->success(['member' => MemberResource::make($member)]);
+        return MemberResource::make($member);
     }
 
-    public function show(Member $member): JsonResponse
+    public function show(Member $member): MemberResource
     {
-        return $this->success(['member' => MemberResource::make($member)]);
+        return MemberResource::make($member);
     }
 
-    public function update(UpdateMemberRequest $request, Member $member): JsonResponse
+    public function update(UpdateMemberRequest $request, Member $member): MemberResource
     {
         /** @var User $actor */
         $actor = $request->user('admin');
         $member = $this->manageMember->update($member, $request->validated(), $actor);
 
-        return $this->success(['member' => MemberResource::make($member)]);
+        return MemberResource::make($member);
     }
 
-    public function updateStatus(UpdateMemberStatusRequest $request, Member $member): JsonResponse
+    public function updateStatus(UpdateMemberStatusRequest $request, Member $member): MemberResource
     {
         /** @var User $actor */
         $actor = $request->user('admin');
         $member = $this->manageMember->updateStatus($member, (bool) $request->validated('is_active'), $actor);
 
-        return $this->success(['member' => MemberResource::make($member)]);
+        return MemberResource::make($member);
     }
 
-    public function resetPassword(ResetMemberPasswordRequest $request, Member $member): JsonResponse
+    public function resetPassword(ResetMemberPasswordRequest $request, Member $member): MemberResource
     {
         /** @var User $actor */
         $actor = $request->user('admin');
         $member = $this->manageMember->resetPassword($member, $request->validated('password'), $actor);
 
-        return $this->success(['member' => MemberResource::make($member)], message: 'password reset');
+        return MemberResource::make($member)->withMessage('password reset');
     }
 
-    public function invalidateSessions(InvalidateMemberSessionsRequest $request, Member $member): JsonResponse
+    public function invalidateSessions(InvalidateMemberSessionsRequest $request, Member $member): MemberResource
     {
         /** @var User $actor */
         $actor = $request->user('admin');
         $member = $this->manageMember->invalidateSessions($member, $actor);
 
-        return $this->success(['member' => MemberResource::make($member)], message: 'sessions invalidated');
+        return MemberResource::make($member)->withMessage('sessions invalidated');
     }
 }

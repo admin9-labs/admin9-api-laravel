@@ -27,14 +27,14 @@ class DictionaryTypeController extends Controller
                 ->withCount('items')
                 ->filter(DictionaryTypeFilter::class, $request->validated())
                 ->ordered()
-                ->paginate()
+                ->paginate(...$request->pagination())
         );
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreDictionaryTypeRequest $request): JsonResponse
+    public function store(StoreDictionaryTypeRequest $request): DictionaryTypeResource
     {
         try {
             $dictionaryType = DB::transaction(fn (): DictionaryType => DictionaryType::query()->create($request->validated()));
@@ -42,25 +42,21 @@ class DictionaryTypeController extends Controller
             $this->throwCodeConflict($exception, $request->validated('code'));
         }
 
-        return $this->success([
-            'dictionary_type' => DictionaryTypeResource::make($dictionaryType->load('items')->loadCount('items')),
-        ]);
+        return DictionaryTypeResource::make($dictionaryType->load('items')->loadCount('items'));
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(DictionaryType $dictionaryType): JsonResponse
+    public function show(DictionaryType $dictionaryType): DictionaryTypeResource
     {
-        return $this->success([
-            'dictionary_type' => DictionaryTypeResource::make($dictionaryType->load(['items'])->loadCount('items')),
-        ]);
+        return DictionaryTypeResource::make($dictionaryType->load(['items'])->loadCount('items'));
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(UpdateDictionaryTypeRequest $request, DictionaryType $dictionaryType): JsonResponse
+    public function update(UpdateDictionaryTypeRequest $request, DictionaryType $dictionaryType): DictionaryTypeResource
     {
         try {
             $dictionaryType = DB::transaction(function () use ($request, $dictionaryType): DictionaryType {
@@ -73,9 +69,7 @@ class DictionaryTypeController extends Controller
             $this->throwCodeConflict($exception, $request->validated('code', $dictionaryType->code), $dictionaryType);
         }
 
-        return $this->success([
-            'dictionary_type' => DictionaryTypeResource::make($dictionaryType->refresh()->load('items')->loadCount('items')),
-        ]);
+        return DictionaryTypeResource::make($dictionaryType->refresh()->load('items')->loadCount('items'));
     }
 
     /**
@@ -86,11 +80,7 @@ class DictionaryTypeController extends Controller
         DB::transaction(function () use ($dictionaryType): void {
             $dictionaryType = DictionaryType::query()->lockForUpdate()->findOrFail($dictionaryType->getKey());
 
-            if ($dictionaryType->items()->exists()) {
-                throw ValidationException::withMessages([
-                    'dictionary_type' => ['Dictionary types with items cannot be deleted.'],
-                ]);
-            }
+            abort_if($dictionaryType->items()->exists(), 409, 'Dictionary types with items cannot be deleted.');
 
             $dictionaryType->delete();
         }, attempts: 3);

@@ -42,14 +42,14 @@ class AdminMemberManagementTest extends TestCase
             'password_confirmation' => 'member-password',
         ], $headers)
             ->assertOk()
-            ->assertJsonPath('data.member.name', 'Managed Member')
-            ->assertJsonPath('data.member.email', 'managed@example.com')
-            ->assertJsonPath('data.member.mobile', null)
-            ->assertJsonMissingPath('data.member.password')
-            ->assertJsonMissingPath('data.member.auth_version')
+            ->assertJsonPath('data.name', 'Managed Member')
+            ->assertJsonPath('data.email', 'managed@example.com')
+            ->assertJsonPath('data.mobile', null)
+            ->assertJsonMissingPath('data.password')
+            ->assertJsonMissingPath('data.auth_version')
             ->assertHeader('X-Request-Id');
 
-        $memberId = $created->json('data.member.id');
+        $memberId = $created->json('data.id');
         $createdActivity = Activity::query()
             ->where('event', 'member_created')
             ->where('subject_id', $memberId)
@@ -57,7 +57,7 @@ class AdminMemberManagementTest extends TestCase
         $this->assertStringNotContainsString('member-password', $createdActivity->properties->toJson());
         Member::factory()->inactive()->create(['name' => 'Other Member']);
 
-        $this->getJson(ApiRouting::path('/admin/members?search=Managed&is_active=1&per_page=1'), $headers)
+        $this->getJson(ApiRouting::path('/admin/members?keyword=Managed&is_active=1&page_size=1'), $headers)
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $memberId)
@@ -66,16 +66,16 @@ class AdminMemberManagementTest extends TestCase
 
         $this->getJson(ApiRouting::path('/admin/members/').$memberId, $headers)
             ->assertOk()
-            ->assertJsonStructure(['data' => ['member' => [
+            ->assertJsonStructure(['data' => [
                 'id', 'name', 'email', 'mobile', 'is_active', 'last_login_at', 'last_login_ip', 'created_at', 'updated_at',
-            ]]])
-            ->assertJsonMissingPath('data.member.password')
-            ->assertJsonMissingPath('data.member.auth_version');
+            ]])
+            ->assertJsonMissingPath('data.password')
+            ->assertJsonMissingPath('data.auth_version');
 
         $legacyMember = Member::factory()->create(['name' => null]);
         $this->getJson(ApiRouting::path('/admin/members/').$legacyMember->id, $headers)
             ->assertOk()
-            ->assertJsonPath('data.member.name', '');
+            ->assertJsonPath('data.name', '');
     }
 
     public function test_member_search_treats_sql_wildcards_literally_and_keeps_the_active_filter_grouped(): void
@@ -87,7 +87,7 @@ class AdminMemberManagementTest extends TestCase
 
         foreach (['%', '_', '\\'] as $search) {
             $this->getJson(ApiRouting::adminPath('/members').'?'.http_build_query([
-                'search' => $search,
+                'keyword' => $search,
                 'is_active' => 'false',
             ]), $headers)
                 ->assertOk()
@@ -102,19 +102,19 @@ class AdminMemberManagementTest extends TestCase
         $headers = $this->authorizationHeader($this->managerTokenFor(['system.member.view']));
 
         foreach (["\x01", "\x01\u{200D}\x02", ['invalid']] as $search) {
-            $this->getJson(ApiRouting::adminPath('/members').'?'.http_build_query(['search' => $search]), $headers)
+            $this->getJson(ApiRouting::adminPath('/members').'?'.http_build_query(['keyword' => $search]), $headers)
                 ->assertUnprocessable()
-                ->assertJsonValidationErrors('search')
+                ->assertJsonValidationErrors('keyword')
                 ->assertHeader('X-Request-Id');
         }
 
-        $this->getJson(ApiRouting::adminPath('/members').'?'.http_build_query(['search' => "A\u{200D}da"]), $headers)
+        $this->getJson(ApiRouting::adminPath('/members').'?'.http_build_query(['keyword' => "A\u{200D}da"]), $headers)
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $member->id);
 
         foreach (['', "\u{200D}"] as $search) {
-            $this->getJson(ApiRouting::adminPath('/members').'?'.http_build_query(['search' => $search]), $headers)->assertOk();
+            $this->getJson(ApiRouting::adminPath('/members').'?'.http_build_query(['keyword' => $search]), $headers)->assertOk();
         }
     }
 
@@ -135,9 +135,9 @@ class AdminMemberManagementTest extends TestCase
 
             $this->getJson(ApiRouting::adminPath('/members/').$member->id, $headers)
                 ->assertOk()
-                ->assertJsonStructure(['data' => ['member' => ['created_at', 'updated_at']]])
-                ->assertJsonPath('data.member.created_at', $createdAt)
-                ->assertJsonPath('data.member.updated_at', $updatedAt);
+                ->assertJsonStructure(['data' => ['created_at', 'updated_at']])
+                ->assertJsonPath('data.created_at', $createdAt)
+                ->assertJsonPath('data.updated_at', $updatedAt);
         }
     }
 
@@ -217,16 +217,16 @@ class AdminMemberManagementTest extends TestCase
             'password_confirmation' => 'member-password',
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('email');
 
-        $this->putJson(ApiRouting::path('/admin/members/').$existing->id, [
+        $this->patchJson(ApiRouting::path('/admin/members/').$existing->id, [
             'email' => '',
             'mobile' => '',
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors(['email', 'mobile']);
 
-        $this->putJson(ApiRouting::path('/admin/members/').$existing->id, [
+        $this->patchJson(ApiRouting::path('/admin/members/').$existing->id, [
             'is_active' => false,
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('is_active');
 
-        $this->putJson(ApiRouting::path('/admin/members/').$existing->id, [
+        $this->patchJson(ApiRouting::path('/admin/members/').$existing->id, [
             'name' => '',
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('name');
     }
@@ -269,19 +269,19 @@ class AdminMemberManagementTest extends TestCase
             ...$password,
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('mobile');
 
-        $this->putJson(ApiRouting::path('/admin/members/').$member->id, [
+        $this->patchJson(ApiRouting::path('/admin/members/').$member->id, [
             'mobile' => 'updated@example.com',
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('mobile');
 
-        $this->putJson(ApiRouting::path('/admin/members/').$member->id, [
+        $this->patchJson(ApiRouting::path('/admin/members/').$member->id, [
             'email' => $existing->mobile,
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('email');
 
-        $this->putJson(ApiRouting::path('/admin/members/').$member->id, [
+        $this->patchJson(ApiRouting::path('/admin/members/').$member->id, [
             'mobile' => $existing->email,
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('mobile');
 
-        $this->putJson(ApiRouting::path('/admin/members/').$member->id, [
+        $this->patchJson(ApiRouting::path('/admin/members/').$member->id, [
             'email' => $member->email,
             'mobile' => $member->mobile,
         ], $headers)->assertOk();
@@ -294,16 +294,21 @@ class AdminMemberManagementTest extends TestCase
         $adminHeaders = $this->authorizationHeader($this->managerTokenFor(self::PERMISSIONS));
 
         $memberToken = $this->memberTokenFor($member, 'password');
-        $this->putJson(ApiRouting::path('/admin/members/').$member->id, ['name' => 'Name Only'], $adminHeaders)->assertOk();
+        $this->patchJson(ApiRouting::path('/admin/members/').$member->id, ['name' => 'Name Only'], $adminHeaders)->assertOk();
         $this->assertSame(1, $member->refresh()->auth_version);
         $this->getJson(ApiRouting::path('/auth/me'), $this->authorizationHeader($memberToken))->assertOk();
 
-        $this->putJson(ApiRouting::path('/admin/members/').$member->id, ['email' => 'changed@example.com'], $adminHeaders)->assertOk();
+        $this->patchJson(ApiRouting::path('/admin/members/').$member->id, ['email' => 'changed@example.com'], $adminHeaders)->assertOk();
         $this->assertSame(2, $member->refresh()->auth_version);
         $this->assertOldMemberTokenIsInvalid($memberToken);
 
         $memberToken = $this->memberTokenFor($member, 'password');
-        $this->putJson(ApiRouting::path('/admin/members/').$member->id.'/status', ['is_active' => false], $adminHeaders)->assertOk();
+        $this->putJson(ApiRouting::path('/admin/members/').$member->id.'/status', ['is_active' => false], $adminHeaders)->assertOk()
+            ->assertJsonPath('data.id', $member->id)
+            ->assertJsonMissingPath('data.member')
+            ->assertJsonMissingPath('data.password')
+            ->assertJsonMissingPath('data.auth_version')
+            ->assertJsonPath('data.is_active', false);
         $this->assertSame(3, $member->refresh()->auth_version);
         $this->assertOldMemberTokenIsInvalid($memberToken);
         $this->postJson(ApiRouting::path('/auth/login'), ['account' => $member->email, 'password' => 'password'])->assertUnauthorized();
@@ -318,14 +323,24 @@ class AdminMemberManagementTest extends TestCase
         $this->putJson(ApiRouting::path('/admin/members/').$member->id.'/password', [
             'password' => 'replacement-password',
             'password_confirmation' => 'replacement-password',
-        ], $adminHeaders)->assertOk();
+        ], $adminHeaders)->assertOk()
+            ->assertJsonPath('data.id', $member->id)
+            ->assertJsonMissingPath('data.member')
+            ->assertJsonMissingPath('data.password')
+            ->assertJsonMissingPath('data.auth_version')
+            ->assertJsonPath('message', 'password reset');
         $this->assertSame(5, $member->refresh()->auth_version);
         $this->assertTrue(Hash::check('replacement-password', $member->password));
         $this->assertOldMemberTokenIsInvalid($memberToken);
         $this->postJson(ApiRouting::path('/auth/login'), ['account' => $member->email, 'password' => 'password'])->assertUnauthorized();
 
         $memberToken = $this->memberTokenFor($member, 'replacement-password');
-        $this->post(ApiRouting::path('/admin/members/').$member->id.'/invalidate-sessions', [], $adminHeaders)->assertOk();
+        $this->post(ApiRouting::path('/admin/members/').$member->id.'/invalidate-sessions', [], $adminHeaders)->assertOk()
+            ->assertJsonPath('data.id', $member->id)
+            ->assertJsonMissingPath('data.member')
+            ->assertJsonMissingPath('data.password')
+            ->assertJsonMissingPath('data.auth_version')
+            ->assertJsonPath('message', 'sessions invalidated');
         $this->assertSame(6, $member->refresh()->auth_version);
         $this->assertOldMemberTokenIsInvalid($memberToken);
 
@@ -445,7 +460,7 @@ class AdminMemberManagementTest extends TestCase
             ['GET', ApiRouting::path('/admin/members'), [], 'system.member.create'],
             ['POST', ApiRouting::path('/admin/members'), [], 'system.member.view'],
             ['GET', ApiRouting::path('/admin/members/').$member->id, [], 'system.member.create'],
-            ['PUT', ApiRouting::path('/admin/members/').$member->id, [], 'system.member.status'],
+            ['PATCH', ApiRouting::path('/admin/members/').$member->id, [], 'system.member.status'],
             ['PUT', ApiRouting::path('/admin/members/').$member->id.'/status', [], 'system.member.update'],
             ['PUT', ApiRouting::path('/admin/members/').$member->id.'/password', [], 'system.member.status'],
             ['POST', ApiRouting::path('/admin/members/').$member->id.'/invalidate-sessions', [], 'system.member.reset_password'],

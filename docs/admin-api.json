@@ -2,7 +2,7 @@
     "openapi": "3.1.2",
     "info": {
         "title": "Admin9 Admin API",
-        "version": "0.1.0",
+        "version": "1.0.0-rc.1",
         "description": "Laravel 13 backend API for the Admin9 middle/back-office application."
     },
     "servers": [
@@ -23,6 +23,37 @@
                     "ActivityLog"
                 ],
                 "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                        }
+                    },
+                    {
+                        "name": "page_size",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 15,
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "sorts",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "pattern": "^-?(?:id|created_at)(?:,-?(?:id|created_at))*$",
+                            "maxLength": 255
+                        }
+                    },
                     {
                         "name": "log_name",
                         "in": "query",
@@ -81,40 +112,7 @@
                         }
                     },
                     {
-                        "name": "sorts",
-                        "in": "query",
-                        "description": "Comma-separated sort fields. Prefix a field with - for descending order. Allowed fields: id, created_at.",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "pattern": "^-?(?:id|created_at)(?:,-?(?:id|created_at))*$",
-                            "maxLength": 255
-                        }
-                    },
-                    {
-                        "name": "page_size",
-                        "in": "query",
-                        "description": "Items per page.",
-                        "schema": {
-                            "type": "integer",
-                            "default": 15,
-                            "minimum": 1,
-                            "maximum": 100
-                        }
-                    },
-                    {
-                        "name": "page",
-                        "in": "query",
-                        "description": "Page number.",
-                        "schema": {
-                            "type": "integer",
-                            "minimum": 1
-                        }
-                    },
-                    {
-                        "name": "created_at",
+                        "name": "created_at[]",
                         "in": "query",
                         "schema": {
                             "type": [
@@ -705,6 +703,37 @@
                 ],
                 "parameters": [
                     {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                        }
+                    },
+                    {
+                        "name": "page_size",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 15,
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "sorts",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "pattern": "^-?(?:id|name|code|value|sort|created_at|updated_at)(?:,-?(?:id|name|code|value|sort|created_at|updated_at))*$",
+                            "maxLength": 255
+                        }
+                    },
+                    {
                         "name": "dictionary_type_id",
                         "in": "query",
                         "schema": {
@@ -760,6 +789,18 @@
                         }
                     },
                     {
+                        "name": "keyword",
+                        "in": "query",
+                        "description": "Substring search. Percent signs (%), underscores (_), and backslashes are matched literally.",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "maxLength": 255
+                        }
+                    },
+                    {
                         "name": "is_active",
                         "in": "query",
                         "schema": {
@@ -767,50 +808,6 @@
                                 "boolean",
                                 "null"
                             ]
-                        }
-                    },
-                    {
-                        "name": "keyword",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "maxLength": 255
-                        }
-                    },
-                    {
-                        "name": "sorts",
-                        "in": "query",
-                        "description": "Comma-separated sort fields. Prefix a field with - for descending order. Allowed fields: id, name, code, value, sort, created_at, updated_at.",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "pattern": "^-?(?:id|name|code|value|sort|created_at|updated_at)(?:,-?(?:id|name|code|value|sort|created_at|updated_at))*$",
-                            "maxLength": 255
-                        }
-                    },
-                    {
-                        "name": "page_size",
-                        "in": "query",
-                        "description": "Items per page.",
-                        "schema": {
-                            "type": "integer",
-                            "default": 15,
-                            "minimum": 1,
-                            "maximum": 100
-                        }
-                    },
-                    {
-                        "name": "page",
-                        "in": "query",
-                        "description": "Page number.",
-                        "schema": {
-                            "type": "integer",
-                            "minimum": 1
                         }
                     }
                 ],
@@ -924,7 +921,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`DictionaryItemResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -942,24 +939,16 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "dictionary_item": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/DictionaryItemResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "type"
-                                                            ]
-                                                        }
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/DictionaryItemResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "type"
                                                     ]
                                                 }
-                                            },
-                                            "required": [
-                                                "dictionary_item"
                                             ]
                                         },
                                         "request_id": {
@@ -1025,7 +1014,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`DictionaryItemResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1043,24 +1032,16 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "dictionary_item": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/DictionaryItemResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "type"
-                                                            ]
-                                                        }
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/DictionaryItemResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "type"
                                                     ]
                                                 }
-                                            },
-                                            "required": [
-                                                "dictionary_item"
                                             ]
                                         },
                                         "request_id": {
@@ -1099,227 +1080,6 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
-                    }
-                }
-            },
-            "put": {
-                "operationId": "admin.dictionary-items.update",
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "DictionaryItem"
-                ],
-                "parameters": [
-                    {
-                        "name": "dictionaryItem",
-                        "in": "path",
-                        "required": true,
-                        "description": "The dictionary item ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateDictionaryItemRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "dictionary_item": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/DictionaryItemResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "type"
-                                                            ]
-                                                        }
-                                                    ]
-                                                }
-                                            },
-                                            "required": [
-                                                "dictionary_item"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    }
-                }
-            },
-            "patch": {
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "DictionaryItem"
-                ],
-                "parameters": [
-                    {
-                        "name": "dictionaryItem",
-                        "in": "path",
-                        "required": true,
-                        "description": "The dictionary item ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateDictionaryItemRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "dictionary_item": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/DictionaryItemResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "type"
-                                                            ]
-                                                        }
-                                                    ]
-                                                }
-                                            },
-                                            "required": [
-                                                "dictionary_item"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
             },
@@ -1400,6 +1160,109 @@
                         "$ref": "#/components/responses/ApiNotFoundResponse"
                     }
                 }
+            },
+            "patch": {
+                "operationId": "admin.dictionary-items.update",
+                "summary": "Update the specified resource in storage",
+                "tags": [
+                    "DictionaryItem"
+                ],
+                "parameters": [
+                    {
+                        "name": "dictionaryItem",
+                        "in": "path",
+                        "required": true,
+                        "description": "The dictionary item ID",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateDictionaryItemRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`DictionaryItemResource`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "description": "Whether the request was successful"
+                                        },
+                                        "code": {
+                                            "type": "integer",
+                                            "description": "Business status code, 0 = success"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/DictionaryItemResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "type"
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "request_id": {
+                                            "type": "string",
+                                            "description": "UUID7 for request tracing"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "code",
+                                        "message",
+                                        "data",
+                                        "request_id"
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-Request-Id": {
+                                "description": "Request correlation identifier. Matches the response body request_id.",
+                                "schema": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ApiServerErrorResponse"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/ApiForbiddenResponse"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ApiNotFoundResponse"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    },
+                    "413": {
+                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
+                    }
+                }
             }
         },
         "/api/admin/dictionary-types": {
@@ -1411,14 +1274,34 @@
                 ],
                 "parameters": [
                     {
-                        "name": "code",
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                        }
+                    },
+                    {
+                        "name": "page_size",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 15,
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "sorts",
                         "in": "query",
                         "schema": {
                             "type": [
                                 "string",
                                 "null"
                             ],
-                            "maxLength": 100
+                            "pattern": "^-?(?:id|name|code|sort|created_at|updated_at)(?:,-?(?:id|name|code|sort|created_at|updated_at))*$",
+                            "maxLength": 255
                         }
                     },
                     {
@@ -1433,6 +1316,29 @@
                         }
                     },
                     {
+                        "name": "code",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "maxLength": 100
+                        }
+                    },
+                    {
+                        "name": "keyword",
+                        "in": "query",
+                        "description": "Substring search. Percent signs (%), underscores (_), and backslashes are matched literally.",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "maxLength": 255
+                        }
+                    },
+                    {
                         "name": "is_active",
                         "in": "query",
                         "schema": {
@@ -1440,50 +1346,6 @@
                                 "boolean",
                                 "null"
                             ]
-                        }
-                    },
-                    {
-                        "name": "keyword",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "maxLength": 255
-                        }
-                    },
-                    {
-                        "name": "sorts",
-                        "in": "query",
-                        "description": "Comma-separated sort fields. Prefix a field with - for descending order. Allowed fields: id, name, code, sort, created_at, updated_at.",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "pattern": "^-?(?:id|name|code|sort|created_at|updated_at)(?:,-?(?:id|name|code|sort|created_at|updated_at))*$",
-                            "maxLength": 255
-                        }
-                    },
-                    {
-                        "name": "page_size",
-                        "in": "query",
-                        "description": "Items per page.",
-                        "schema": {
-                            "type": "integer",
-                            "default": 15,
-                            "minimum": 1,
-                            "maximum": 100
-                        }
-                    },
-                    {
-                        "name": "page",
-                        "in": "query",
-                        "description": "Page number.",
-                        "schema": {
-                            "type": "integer",
-                            "minimum": 1
                         }
                     }
                 ],
@@ -1597,7 +1459,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`DictionaryTypeResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1615,24 +1477,16 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "dictionary_type": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/DictionaryTypeResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "items"
-                                                            ]
-                                                        }
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/DictionaryTypeResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "items"
                                                     ]
                                                 }
-                                            },
-                                            "required": [
-                                                "dictionary_type"
                                             ]
                                         },
                                         "request_id": {
@@ -1698,7 +1552,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`DictionaryTypeResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1716,24 +1570,16 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "dictionary_type": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/DictionaryTypeResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "items"
-                                                            ]
-                                                        }
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/DictionaryTypeResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "items"
                                                     ]
                                                 }
-                                            },
-                                            "required": [
-                                                "dictionary_type"
                                             ]
                                         },
                                         "request_id": {
@@ -1772,227 +1618,6 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
-                    }
-                }
-            },
-            "put": {
-                "operationId": "admin.dictionary-types.update",
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "DictionaryType"
-                ],
-                "parameters": [
-                    {
-                        "name": "dictionaryType",
-                        "in": "path",
-                        "required": true,
-                        "description": "The dictionary type ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateDictionaryTypeRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "dictionary_type": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/DictionaryTypeResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "items"
-                                                            ]
-                                                        }
-                                                    ]
-                                                }
-                                            },
-                                            "required": [
-                                                "dictionary_type"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    }
-                }
-            },
-            "patch": {
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "DictionaryType"
-                ],
-                "parameters": [
-                    {
-                        "name": "dictionaryType",
-                        "in": "path",
-                        "required": true,
-                        "description": "The dictionary type ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateDictionaryTypeRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "dictionary_type": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/DictionaryTypeResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "items"
-                                                            ]
-                                                        }
-                                                    ]
-                                                }
-                                            },
-                                            "required": [
-                                                "dictionary_type"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
             },
@@ -2072,8 +1697,111 @@
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/ApiConflictResponse"
+                    }
+                }
+            },
+            "patch": {
+                "operationId": "admin.dictionary-types.update",
+                "summary": "Update the specified resource in storage",
+                "tags": [
+                    "DictionaryType"
+                ],
+                "parameters": [
+                    {
+                        "name": "dictionaryType",
+                        "in": "path",
+                        "required": true,
+                        "description": "The dictionary type ID",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateDictionaryTypeRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`DictionaryTypeResource`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "description": "Whether the request was successful"
+                                        },
+                                        "code": {
+                                            "type": "integer",
+                                            "description": "Business status code, 0 = success"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/DictionaryTypeResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "items"
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "request_id": {
+                                            "type": "string",
+                                            "description": "UUID7 for request tracing"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "code",
+                                        "message",
+                                        "data",
+                                        "request_id"
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-Request-Id": {
+                                "description": "Request correlation identifier. Matches the response body request_id.",
+                                "schema": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ApiServerErrorResponse"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/ApiForbiddenResponse"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ApiNotFoundResponse"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    },
+                    "413": {
+                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
             }
@@ -2253,52 +1981,26 @@
                 ],
                 "parameters": [
                     {
-                        "name": "type",
-                        "in": "query",
-                        "description": "File type. Cannot be combined with types.",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "enum": [
-                                "image",
-                                "document",
-                                "video",
-                                "audio",
-                                "other",
-                                null
-                            ]
-                        }
-                    },
-                    {
-                        "name": "directory_id",
-                        "in": "query",
-                        "description": "Existing directory ID. Cannot be combined with ungrouped.",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    },
-                    {
                         "name": "page",
                         "in": "query",
-                        "description": "Page number.",
                         "schema": {
                             "type": "integer",
-                            "minimum": 1
+                            "minimum": 1,
+                            "maximum": 2147483647
                         }
                     },
                     {
-                        "name": "per_page",
+                        "name": "page_size",
                         "in": "query",
                         "schema": {
                             "type": "integer",
+                            "default": 15,
                             "minimum": 1,
                             "maximum": 100
                         }
                     },
                     {
-                        "name": "search",
+                        "name": "keyword",
                         "in": "query",
                         "description": "Substring search. Percent signs (%), underscores (_), and backslashes are matched literally.",
                         "schema": {
@@ -2312,7 +2014,6 @@
                     {
                         "name": "types[]",
                         "in": "query",
-                        "description": "File types. Cannot be combined with type.",
                         "schema": {
                             "type": "array",
                             "items": {
@@ -2325,7 +2026,9 @@
                                     "other"
                                 ]
                             },
-                            "maxItems": 5
+                            "minItems": 1,
+                            "maxItems": 5,
+                            "uniqueItems": true
                         }
                     },
                     {
@@ -2334,6 +2037,14 @@
                         "description": "Filter ungrouped files. Cannot be combined with directory_id, including when false.",
                         "schema": {
                             "type": "boolean"
+                        }
+                    },
+                    {
+                        "name": "directory_id",
+                        "in": "query",
+                        "description": "Existing directory ID. Cannot be combined with ungrouped.",
+                        "schema": {
+                            "type": "integer"
                         }
                     }
                 ],
@@ -2446,7 +2157,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`FileResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -2464,15 +2175,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "file": {
-                                                    "$ref": "#/components/schemas/FileResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "file"
-                                            ]
+                                            "$ref": "#/components/schemas/FileResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -2524,7 +2227,87 @@
             }
         },
         "/api/admin/files/{file}": {
-            "put": {
+            "delete": {
+                "operationId": "admin.files.destroy",
+                "tags": [
+                    "File"
+                ],
+                "parameters": [
+                    {
+                        "name": "file",
+                        "in": "path",
+                        "required": true,
+                        "description": "The file ID",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "description": "Whether the request was successful"
+                                        },
+                                        "code": {
+                                            "type": "integer",
+                                            "description": "Business status code, 0 = success"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "type": "object"
+                                        },
+                                        "request_id": {
+                                            "type": "string",
+                                            "description": "UUID7 for request tracing"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "code",
+                                        "message",
+                                        "data",
+                                        "request_id"
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-Request-Id": {
+                                "description": "Request correlation identifier. Matches the response body request_id.",
+                                "schema": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ApiServerErrorResponse"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/ApiForbiddenResponse"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ApiNotFoundResponse"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ApiFileDeleteFailedResponse"
+                    }
+                }
+            },
+            "patch": {
                 "operationId": "admin.files.update",
                 "tags": [
                     "File"
@@ -2616,178 +2399,6 @@
                         "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
-            },
-            "patch": {
-                "tags": [
-                    "File"
-                ],
-                "parameters": [
-                    {
-                        "name": "file",
-                        "in": "path",
-                        "required": true,
-                        "description": "The file ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateFileRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object"
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    }
-                }
-            },
-            "delete": {
-                "operationId": "admin.files.destroy",
-                "tags": [
-                    "File"
-                ],
-                "parameters": [
-                    {
-                        "name": "file",
-                        "in": "path",
-                        "required": true,
-                        "description": "The file ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object"
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "503": {
-                        "$ref": "#/components/responses/ApiFileDeleteFailedResponse"
-                    }
-                }
             }
         },
         "/api/admin/file-directories": {
@@ -2874,7 +2485,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`FileDirectoryResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -2892,15 +2503,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "directory": {
-                                                    "$ref": "#/components/schemas/FileDirectoryResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "directory"
-                                            ]
+                                            "$ref": "#/components/schemas/FileDirectoryResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -3035,6 +2638,37 @@
                 ],
                 "parameters": [
                     {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                        }
+                    },
+                    {
+                        "name": "page_size",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 15,
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "sorts",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "pattern": "^-?(?:id|created_at)(?:,-?(?:id|created_at))*$",
+                            "maxLength": 255
+                        }
+                    },
+                    {
                         "name": "guard",
                         "in": "query",
                         "schema": {
@@ -3054,16 +2688,6 @@
                                 "null"
                             ],
                             "maxLength": 255
-                        }
-                    },
-                    {
-                        "name": "successful",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "boolean",
-                                "null"
-                            ]
                         }
                     },
                     {
@@ -3096,45 +2720,21 @@
                             "type": [
                                 "string",
                                 "null"
-                            ],
-                            "description": "IPv4 or IPv6 address."
+                            ]
                         }
                     },
                     {
-                        "name": "sorts",
+                        "name": "successful",
                         "in": "query",
-                        "description": "Comma-separated sort fields. Prefix a field with - for descending order. Allowed fields: id, created_at.",
                         "schema": {
                             "type": [
-                                "string",
+                                "boolean",
                                 "null"
-                            ],
-                            "pattern": "^-?(?:id|created_at)(?:,-?(?:id|created_at))*$",
-                            "maxLength": 255
+                            ]
                         }
                     },
                     {
-                        "name": "page_size",
-                        "in": "query",
-                        "description": "Items per page.",
-                        "schema": {
-                            "type": "integer",
-                            "default": 15,
-                            "minimum": 1,
-                            "maximum": 100
-                        }
-                    },
-                    {
-                        "name": "page",
-                        "in": "query",
-                        "description": "Page number.",
-                        "schema": {
-                            "type": "integer",
-                            "minimum": 1
-                        }
-                    },
-                    {
-                        "name": "created_at",
+                        "name": "created_at[]",
                         "in": "query",
                         "schema": {
                             "type": [
@@ -3251,7 +2851,26 @@
                 ],
                 "parameters": [
                     {
-                        "name": "search",
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                        }
+                    },
+                    {
+                        "name": "page_size",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 15,
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "keyword",
                         "in": "query",
                         "description": "Substring search. Percent signs (%), underscores (_), and backslashes are matched literally.",
                         "schema": {
@@ -3267,24 +2886,6 @@
                         "in": "query",
                         "schema": {
                             "type": "boolean"
-                        }
-                    },
-                    {
-                        "name": "page",
-                        "in": "query",
-                        "description": "Page number.",
-                        "schema": {
-                            "type": "integer",
-                            "minimum": 1
-                        }
-                    },
-                    {
-                        "name": "per_page",
-                        "in": "query",
-                        "schema": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 100
                         }
                     }
                 ],
@@ -3397,7 +2998,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`MemberResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3415,15 +3016,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "member": {
-                                                    "$ref": "#/components/schemas/MemberResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "member"
-                                            ]
+                                            "$ref": "#/components/schemas/MemberResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -3487,7 +3080,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`MemberResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3505,15 +3098,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "member": {
-                                                    "$ref": "#/components/schemas/MemberResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "member"
-                                            ]
+                                            "$ref": "#/components/schemas/MemberResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -3554,7 +3139,7 @@
                     }
                 }
             },
-            "put": {
+            "patch": {
                 "operationId": "admin.members.update",
                 "tags": [
                     "Member"
@@ -3581,7 +3166,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`MemberResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3599,15 +3184,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "member": {
-                                                    "$ref": "#/components/schemas/MemberResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "member"
-                                            ]
+                                            "$ref": "#/components/schemas/MemberResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -3684,7 +3261,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`MemberResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3702,15 +3279,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "member": {
-                                                    "$ref": "#/components/schemas/MemberResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "member"
-                                            ]
+                                            "$ref": "#/components/schemas/MemberResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -3787,7 +3356,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`MemberResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3805,15 +3374,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "member": {
-                                                    "$ref": "#/components/schemas/MemberResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "member"
-                                            ]
+                                            "$ref": "#/components/schemas/MemberResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -3880,7 +3441,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`MemberResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3898,15 +3459,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "member": {
-                                                    "$ref": "#/components/schemas/MemberResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "member"
-                                            ]
+                                            "$ref": "#/components/schemas/MemberResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -4109,7 +3662,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`MenuResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4127,24 +3680,16 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "menu": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/MenuResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "children"
-                                                            ]
-                                                        }
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/MenuResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "children"
                                                     ]
                                                 }
-                                            },
-                                            "required": [
-                                                "menu"
                                             ]
                                         },
                                         "request_id": {
@@ -4210,7 +3755,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`MenuResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4228,24 +3773,16 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "menu": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/MenuResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "children"
-                                                            ]
-                                                        }
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/MenuResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "children"
                                                     ]
                                                 }
-                                            },
-                                            "required": [
-                                                "menu"
                                             ]
                                         },
                                         "request_id": {
@@ -4284,227 +3821,6 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
-                    }
-                }
-            },
-            "put": {
-                "operationId": "admin.menus.update",
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "Menu"
-                ],
-                "parameters": [
-                    {
-                        "name": "menu",
-                        "in": "path",
-                        "required": true,
-                        "description": "The menu ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateMenuRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "menu": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/MenuResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "children"
-                                                            ]
-                                                        }
-                                                    ]
-                                                }
-                                            },
-                                            "required": [
-                                                "menu"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    }
-                }
-            },
-            "patch": {
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "Menu"
-                ],
-                "parameters": [
-                    {
-                        "name": "menu",
-                        "in": "path",
-                        "required": true,
-                        "description": "The menu ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateMenuRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "menu": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/MenuResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "children"
-                                                            ]
-                                                        }
-                                                    ]
-                                                }
-                                            },
-                                            "required": [
-                                                "menu"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
             },
@@ -4584,8 +3900,111 @@
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/ApiConflictResponse"
+                    }
+                }
+            },
+            "patch": {
+                "operationId": "admin.menus.update",
+                "summary": "Update the specified resource in storage",
+                "tags": [
+                    "Menu"
+                ],
+                "parameters": [
+                    {
+                        "name": "menu",
+                        "in": "path",
+                        "required": true,
+                        "description": "The menu ID",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateMenuRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`MenuResource`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "description": "Whether the request was successful"
+                                        },
+                                        "code": {
+                                            "type": "integer",
+                                            "description": "Business status code, 0 = success"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/MenuResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "children"
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "request_id": {
+                                            "type": "string",
+                                            "description": "UUID7 for request tracing"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "code",
+                                        "message",
+                                        "data",
+                                        "request_id"
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-Request-Id": {
+                                "description": "Request correlation identifier. Matches the response body request_id.",
+                                "schema": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ApiServerErrorResponse"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/ApiForbiddenResponse"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ApiNotFoundResponse"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    },
+                    "413": {
+                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
             }
@@ -4676,7 +4095,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`PermissionResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4694,15 +4113,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "permission": {
-                                                    "$ref": "#/components/schemas/PermissionResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "permission"
-                                            ]
+                                            "$ref": "#/components/schemas/PermissionResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -4767,7 +4178,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`PermissionResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4785,15 +4196,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "permission": {
-                                                    "$ref": "#/components/schemas/PermissionResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "permission"
-                                            ]
+                                            "$ref": "#/components/schemas/PermissionResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -4831,207 +4234,6 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
-                    }
-                }
-            },
-            "put": {
-                "operationId": "admin.permissions.update",
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "Permission"
-                ],
-                "parameters": [
-                    {
-                        "name": "permission",
-                        "in": "path",
-                        "required": true,
-                        "description": "The permission ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdatePermissionRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "permission": {
-                                                    "$ref": "#/components/schemas/PermissionResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "permission"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    }
-                }
-            },
-            "patch": {
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "Permission"
-                ],
-                "parameters": [
-                    {
-                        "name": "permission",
-                        "in": "path",
-                        "required": true,
-                        "description": "The permission ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdatePermissionRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "permission": {
-                                                    "$ref": "#/components/schemas/PermissionResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "permission"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
             },
@@ -5111,8 +4313,101 @@
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/ApiConflictResponse"
+                    }
+                }
+            },
+            "patch": {
+                "operationId": "admin.permissions.update",
+                "summary": "Update the specified resource in storage",
+                "tags": [
+                    "Permission"
+                ],
+                "parameters": [
+                    {
+                        "name": "permission",
+                        "in": "path",
+                        "required": true,
+                        "description": "The permission ID",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdatePermissionRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`PermissionResource`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "description": "Whether the request was successful"
+                                        },
+                                        "code": {
+                                            "type": "integer",
+                                            "description": "Business status code, 0 = success"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "$ref": "#/components/schemas/PermissionResource"
+                                        },
+                                        "request_id": {
+                                            "type": "string",
+                                            "description": "UUID7 for request tracing"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "code",
+                                        "message",
+                                        "data",
+                                        "request_id"
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-Request-Id": {
+                                "description": "Request correlation identifier. Matches the response body request_id.",
+                                "schema": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ApiServerErrorResponse"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/ApiForbiddenResponse"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ApiNotFoundResponse"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    },
+                    "413": {
+                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
             }
@@ -5213,7 +4508,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`RoleResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -5231,15 +4526,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "role": {
-                                                    "$ref": "#/components/schemas/RoleResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "role"
-                                            ]
+                                            "$ref": "#/components/schemas/RoleResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -5304,7 +4591,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`RoleResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -5322,24 +4609,16 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "role": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/RoleResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "permissions"
-                                                            ]
-                                                        }
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/RoleResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "permissions"
                                                     ]
                                                 }
-                                            },
-                                            "required": [
-                                                "role"
                                             ]
                                         },
                                         "request_id": {
@@ -5378,207 +4657,6 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
-                    }
-                }
-            },
-            "put": {
-                "operationId": "admin.roles.update",
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "Role"
-                ],
-                "parameters": [
-                    {
-                        "name": "role",
-                        "in": "path",
-                        "required": true,
-                        "description": "The role ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateRoleRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "role": {
-                                                    "$ref": "#/components/schemas/RoleResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "role"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    }
-                }
-            },
-            "patch": {
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "Role"
-                ],
-                "parameters": [
-                    {
-                        "name": "role",
-                        "in": "path",
-                        "required": true,
-                        "description": "The role ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateRoleRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "role": {
-                                                    "$ref": "#/components/schemas/RoleResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "role"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
             },
@@ -5658,15 +4736,14 @@
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
                     },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    "409": {
+                        "$ref": "#/components/responses/ApiConflictResponse"
                     }
                 }
-            }
-        },
-        "/api/admin/roles/{role}/permissions": {
-            "put": {
-                "operationId": "admin.roles.permissions.update",
+            },
+            "patch": {
+                "operationId": "admin.roles.update",
+                "summary": "Update the specified resource in storage",
                 "tags": [
                     "Role"
                 ],
@@ -5682,18 +4759,17 @@
                     }
                 ],
                 "requestBody": {
-                    "required": true,
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/SyncRolePermissionsRequest"
+                                "$ref": "#/components/schemas/UpdateRoleRequest"
                             }
                         }
                     }
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`RoleResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -5711,15 +4787,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "role": {
-                                                    "$ref": "#/components/schemas/RoleResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "role"
-                                            ]
+                                            "$ref": "#/components/schemas/RoleResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -5761,6 +4829,107 @@
                     "422": {
                         "$ref": "#/components/responses/ApiValidationErrorResponse"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/ApiConflictResponse"
+                    },
+                    "413": {
+                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
+                    }
+                }
+            }
+        },
+        "/api/admin/roles/{role}/permissions": {
+            "put": {
+                "operationId": "admin.roles.permissions.update",
+                "tags": [
+                    "Role"
+                ],
+                "parameters": [
+                    {
+                        "name": "role",
+                        "in": "path",
+                        "required": true,
+                        "description": "The role ID",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SyncRolePermissionsRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`RoleResource`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "description": "Whether the request was successful"
+                                        },
+                                        "code": {
+                                            "type": "integer",
+                                            "description": "Business status code, 0 = success"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "$ref": "#/components/schemas/RoleResource"
+                                        },
+                                        "request_id": {
+                                            "type": "string",
+                                            "description": "UUID7 for request tracing"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "code",
+                                        "message",
+                                        "data",
+                                        "request_id"
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-Request-Id": {
+                                "description": "Request correlation identifier. Matches the response body request_id.",
+                                "schema": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ApiServerErrorResponse"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/ApiForbiddenResponse"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ApiNotFoundResponse"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/ApiConflictResponse"
+                    },
                     "413": {
                         "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
@@ -5775,6 +4944,37 @@
                     "SystemConfig"
                 ],
                 "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                        }
+                    },
+                    {
+                        "name": "page_size",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "default": 15,
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "sorts",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "pattern": "^-?(?:id|name|key|type|config_group|sort|created_at|updated_at)(?:,-?(?:id|name|key|type|config_group|sort|created_at|updated_at))*$",
+                            "maxLength": 255
+                        }
+                    },
                     {
                         "name": "key",
                         "in": "query",
@@ -5820,6 +5020,18 @@
                         }
                     },
                     {
+                        "name": "keyword",
+                        "in": "query",
+                        "description": "Substring search. Percent signs (%), underscores (_), and backslashes are matched literally.",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "maxLength": 255
+                        }
+                    },
+                    {
                         "name": "is_public",
                         "in": "query",
                         "schema": {
@@ -5837,50 +5049,6 @@
                                 "boolean",
                                 "null"
                             ]
-                        }
-                    },
-                    {
-                        "name": "keyword",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "maxLength": 255
-                        }
-                    },
-                    {
-                        "name": "sorts",
-                        "in": "query",
-                        "description": "Comma-separated sort fields. Prefix a field with - for descending order. Allowed fields: id, name, key, type, config_group, sort, created_at, updated_at.",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "pattern": "^-?(?:id|name|key|type|config_group|sort|created_at|updated_at)(?:,-?(?:id|name|key|type|config_group|sort|created_at|updated_at))*$",
-                            "maxLength": 255
-                        }
-                    },
-                    {
-                        "name": "page_size",
-                        "in": "query",
-                        "description": "Items per page.",
-                        "schema": {
-                            "type": "integer",
-                            "default": 15,
-                            "minimum": 1,
-                            "maximum": 100
-                        }
-                    },
-                    {
-                        "name": "page",
-                        "in": "query",
-                        "description": "Page number.",
-                        "schema": {
-                            "type": "integer",
-                            "minimum": 1
                         }
                     }
                 ],
@@ -5994,7 +5162,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`SystemConfigResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -6012,15 +5180,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "system_config": {
-                                                    "$ref": "#/components/schemas/SystemConfigResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "system_config"
-                                            ]
+                                            "$ref": "#/components/schemas/SystemConfigResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -6088,7 +5248,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`SystemConfigResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -6106,15 +5266,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "system_config": {
-                                                    "$ref": "#/components/schemas/SystemConfigResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "system_config"
-                                            ]
+                                            "$ref": "#/components/schemas/SystemConfigResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -6152,213 +5304,6 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
-                    }
-                }
-            },
-            "put": {
-                "operationId": "admin.system-configs.update",
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "SystemConfig"
-                ],
-                "parameters": [
-                    {
-                        "name": "systemConfig",
-                        "in": "path",
-                        "required": true,
-                        "description": "The system config ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateSystemConfigRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "system_config": {
-                                                    "$ref": "#/components/schemas/SystemConfigResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "system_config"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    },
-                    "409": {
-                        "$ref": "#/components/responses/ApiManagedSystemSettingConflictResponse"
-                    }
-                }
-            },
-            "patch": {
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "SystemConfig"
-                ],
-                "parameters": [
-                    {
-                        "name": "systemConfig",
-                        "in": "path",
-                        "required": true,
-                        "description": "The system config ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateSystemConfigRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "system_config": {
-                                                    "$ref": "#/components/schemas/SystemConfigResource"
-                                                }
-                                            },
-                                            "required": [
-                                                "system_config"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    },
-                    "409": {
-                        "$ref": "#/components/responses/ApiManagedSystemSettingConflictResponse"
                     }
                 }
             },
@@ -6437,6 +5382,102 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/ApiManagedSystemSettingConflictResponse"
+                    }
+                }
+            },
+            "patch": {
+                "operationId": "admin.system-configs.update",
+                "summary": "Update the specified resource in storage",
+                "tags": [
+                    "SystemConfig"
+                ],
+                "parameters": [
+                    {
+                        "name": "systemConfig",
+                        "in": "path",
+                        "required": true,
+                        "description": "The system config ID",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateSystemConfigRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`SystemConfigResource`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "description": "Whether the request was successful"
+                                        },
+                                        "code": {
+                                            "type": "integer",
+                                            "description": "Business status code, 0 = success"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "$ref": "#/components/schemas/SystemConfigResource"
+                                        },
+                                        "request_id": {
+                                            "type": "string",
+                                            "description": "UUID7 for request tracing"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "code",
+                                        "message",
+                                        "data",
+                                        "request_id"
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-Request-Id": {
+                                "description": "Request correlation identifier. Matches the response body request_id.",
+                                "schema": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ApiServerErrorResponse"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/ApiForbiddenResponse"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ApiNotFoundResponse"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    },
+                    "413": {
+                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     },
                     "409": {
                         "$ref": "#/components/responses/ApiManagedSystemSettingConflictResponse"
@@ -6748,23 +5789,22 @@
                 ],
                 "parameters": [
                     {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                        }
+                    },
+                    {
                         "name": "page_size",
                         "in": "query",
-                        "description": "Items per page.",
                         "schema": {
                             "type": "integer",
                             "default": 15,
                             "minimum": 1,
                             "maximum": 100
-                        }
-                    },
-                    {
-                        "name": "page",
-                        "in": "query",
-                        "description": "Page number.",
-                        "schema": {
-                            "type": "integer",
-                            "minimum": 1
                         }
                     }
                 ],
@@ -6864,6 +5904,9 @@
                     },
                     "403": {
                         "$ref": "#/components/responses/ApiForbiddenResponse"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ApiValidationErrorResponse"
                     }
                 }
             },
@@ -6885,7 +5928,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`UserResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -6903,24 +5946,16 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "user": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/UserResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "roles"
-                                                            ]
-                                                        }
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/UserResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "roles"
                                                     ]
                                                 }
-                                            },
-                                            "required": [
-                                                "user"
                                             ]
                                         },
                                         "request_id": {
@@ -6986,7 +6021,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`UserResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -7004,24 +6039,16 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "user": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/UserResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "roles"
-                                                            ]
-                                                        }
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/UserResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "roles"
                                                     ]
                                                 }
-                                            },
-                                            "required": [
-                                                "user"
                                             ]
                                         },
                                         "request_id": {
@@ -7060,227 +6087,6 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
-                    }
-                }
-            },
-            "put": {
-                "operationId": "admin.users.update",
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "User"
-                ],
-                "parameters": [
-                    {
-                        "name": "user",
-                        "in": "path",
-                        "required": true,
-                        "description": "The user ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateUserRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "user": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/UserResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "roles"
-                                                            ]
-                                                        }
-                                                    ]
-                                                }
-                                            },
-                                            "required": [
-                                                "user"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    }
-                }
-            },
-            "patch": {
-                "summary": "Update the specified resource in storage",
-                "tags": [
-                    "User"
-                ],
-                "parameters": [
-                    {
-                        "name": "user",
-                        "in": "path",
-                        "required": true,
-                        "description": "The user ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateUserRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "user": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/UserResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "roles"
-                                                            ]
-                                                        }
-                                                    ]
-                                                }
-                                            },
-                                            "required": [
-                                                "user"
-                                            ]
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
             },
@@ -7362,6 +6168,109 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    }
+                }
+            },
+            "patch": {
+                "operationId": "admin.users.update",
+                "summary": "Update the specified resource in storage",
+                "tags": [
+                    "User"
+                ],
+                "parameters": [
+                    {
+                        "name": "user",
+                        "in": "path",
+                        "required": true,
+                        "description": "The user ID",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateUserRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`UserResource`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "description": "Whether the request was successful"
+                                        },
+                                        "code": {
+                                            "type": "integer",
+                                            "description": "Business status code, 0 = success"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/UserResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "roles"
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "request_id": {
+                                            "type": "string",
+                                            "description": "UUID7 for request tracing"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "code",
+                                        "message",
+                                        "data",
+                                        "request_id"
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-Request-Id": {
+                                "description": "Request correlation identifier. Matches the response body request_id.",
+                                "schema": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ApiServerErrorResponse"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/ApiForbiddenResponse"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ApiNotFoundResponse"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    },
+                    "413": {
+                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
                     }
                 }
             }
@@ -7490,7 +6399,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "",
+                        "description": "`UserResource`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -7508,24 +6417,16 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "user": {
-                                                    "allOf": [
-                                                        {
-                                                            "$ref": "#/components/schemas/UserResource"
-                                                        },
-                                                        {
-                                                            "type": "object",
-                                                            "required": [
-                                                                "roles"
-                                                            ]
-                                                        }
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/UserResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "roles"
                                                     ]
                                                 }
-                                            },
-                                            "required": [
-                                                "user"
                                             ]
                                         },
                                         "request_id": {
@@ -9690,6 +8591,64 @@
                                 "code": {
                                     "type": "integer",
                                     "const": 404
+                                },
+                                "message": {
+                                    "type": "string"
+                                },
+                                "data": {
+                                    "type": "object",
+                                    "properties": {},
+                                    "additionalProperties": false,
+                                    "maxProperties": 0
+                                },
+                                "errors": {
+                                    "type": "object",
+                                    "properties": {},
+                                    "additionalProperties": false,
+                                    "maxProperties": 0
+                                },
+                                "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            },
+                            "required": [
+                                "success",
+                                "code",
+                                "message",
+                                "data",
+                                "errors",
+                                "request_id"
+                            ]
+                        }
+                    }
+                },
+                "headers": {
+                    "X-Request-Id": {
+                        "description": "Request correlation identifier. Matches the response body request_id.",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                }
+            },
+            "ApiConflictResponse": {
+                "description": "Conflict",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "success": {
+                                    "type": "boolean",
+                                    "enum": [
+                                        false
+                                    ]
+                                },
+                                "code": {
+                                    "type": "integer",
+                                    "const": 409
                                 },
                                 "message": {
                                     "type": "string"

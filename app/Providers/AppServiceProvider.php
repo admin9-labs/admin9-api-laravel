@@ -110,7 +110,6 @@ class AppServiceProvider extends ServiceProvider
                         static function (OpenApi $document) use ($admin, $openApiContract, $apiErrorOpenApiContract, $documentRouting, $documentPruner): void {
                             $openApiContract->transformDocument($document, $admin);
                             $apiErrorOpenApiContract->transformDocument($document);
-                            $openApiContract->addPatchAliases($document);
                             $documentRouting->describeSharedSettings($document);
                             $documentPruner->prune($document);
                         },

@@ -10,8 +10,7 @@ class FileFilter extends AbstractFilter
     protected function rules(): array
     {
         return [
-            'search:name|like' => new Like,
-            'type',
+            'keyword:name|like' => new Like,
             'types:type|in',
             'ungrouped:directory_id|is_null',
             'directory_id',

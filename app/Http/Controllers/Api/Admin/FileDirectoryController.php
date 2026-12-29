@@ -23,13 +23,13 @@ class FileDirectoryController extends Controller
         return new FileDirectoryResourceCollection($directories);
     }
 
-    public function store(StoreFileDirectoryRequest $request): JsonResponse
+    public function store(StoreFileDirectoryRequest $request): FileDirectoryResource
     {
         /** @var User $actor */
         $actor = $request->user('admin');
         $directory = $this->manageFileDirectory->create($request->validated(), $actor);
 
-        return $this->success(['directory' => FileDirectoryResource::make($directory)]);
+        return FileDirectoryResource::make($directory);
     }
 
     public function destroy(FileDirectory $fileDirectory, Request $request): JsonResponse

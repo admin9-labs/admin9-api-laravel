@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api\Admin;
 
-use App\Exceptions\ClientSafeException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreRoleRequest;
 use App\Http\Requests\Admin\SyncRolePermissionsRequest;
@@ -16,6 +15,7 @@ use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -36,7 +36,7 @@ class RoleController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreRoleRequest $request): JsonResponse
+    public function store(StoreRoleRequest $request): RoleResource
     {
         /** @var array<int, string> $permissions */
         $permissions = $request->validated('permissions', []);
@@ -64,27 +64,23 @@ class RoleController extends Controller
             return $role;
         });
 
-        return $this->success([
-            'role' => RoleResource::make($role),
-        ]);
+        return RoleResource::make($role);
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(Role $role): JsonResponse
+    public function show(Role $role): RoleResource
     {
         $this->abortIfNotAdminGuard($role);
 
-        return $this->success([
-            'role' => RoleResource::make($role->load('permissions')),
-        ]);
+        return RoleResource::make($role->load('permissions'));
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(UpdateRoleRequest $request, Role $role): JsonResponse
+    public function update(UpdateRoleRequest $request, Role $role): RoleResource
     {
         $this->abortIfNotAdminGuard($role);
         $this->abortIfReservedRole($role);
@@ -113,12 +109,10 @@ class RoleController extends Controller
             return $role;
         });
 
-        return $this->success([
-            'role' => RoleResource::make($role),
-        ]);
+        return RoleResource::make($role);
     }
 
-    public function syncPermissions(SyncRolePermissionsRequest $request, Role $role): JsonResponse
+    public function syncPermissions(SyncRolePermissionsRequest $request, Role $role): RoleResource
     {
         $this->abortIfNotAdminGuard($role);
         $this->abortIfReservedRole($role);
@@ -139,9 +133,7 @@ class RoleController extends Controller
             return $role;
         });
 
-        return $this->success([
-            'role' => RoleResource::make($role),
-        ]);
+        return RoleResource::make($role);
     }
 
     /**
@@ -178,12 +170,9 @@ class RoleController extends Controller
                 ->get();
 
             if ($selectedPermissions->count() !== count(array_unique($permissions))) {
-                throw new ClientSafeException(
-                    'One or more selected permissions no longer exist.',
-                    null,
-                    422,
-                    422,
-                );
+                throw ValidationException::withMessages([
+                    'permissions' => ['One or more selected permissions no longer exist.'],
+                ]);
             }
 
             $role = $callback($selectedPermissions);
@@ -209,6 +198,6 @@ class RoleController extends Controller
 
     private function abortIfReservedRole(Role $role): void
     {
-        abort_if(ReservedAdminRole::isReserved($role), 422, 'Reserved roles cannot be modified.');
+        abort_if(ReservedAdminRole::isReserved($role), 409, 'Reserved roles cannot be modified.');
     }
 }

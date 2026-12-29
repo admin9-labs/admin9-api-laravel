@@ -48,7 +48,7 @@ return [
         /*
          * API version.
          */
-        'version' => env('API_VERSION', '0.1.0'),
+        'version' => env('API_VERSION', '1.0.0-rc.1'),
 
         /*
          * Description rendered on the API documentation pages.

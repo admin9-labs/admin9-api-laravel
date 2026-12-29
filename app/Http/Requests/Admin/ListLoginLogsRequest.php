@@ -2,19 +2,20 @@
 
 namespace App\Http\Requests\Admin;
 
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
+use App\Http\Filters\LoginLogFilter;
 
-class ListLoginLogsRequest extends EfficientFormRequest
+class ListLoginLogsRequest extends ListPaginatedRequest
 {
+    protected const BOOLEAN_FIELDS = ['successful'];
+
     /**
      * @return array<string, array<int, string>>
      */
     public function rules(): array
     {
         return [
-            'page' => ['sometimes', 'integer', 'min:1'],
-            'page_size' => ['sometimes', 'integer'],
-            'sorts' => ['nullable', 'string', 'max:255'],
+            ...parent::rules(),
+            'sorts' => $this->sortRules(new LoginLogFilter),
             'guard' => ['nullable', 'string', 'max:255'],
             'event' => ['nullable', 'string', 'max:255'],
             'account' => ['nullable', 'string', 'max:255'],
@@ -22,18 +23,7 @@ class ListLoginLogsRequest extends EfficientFormRequest
             'ip_address' => ['nullable', 'ip'],
             'successful' => ['nullable', 'boolean'],
             'created_at' => ['nullable', 'array', 'list', 'size:2'],
-            'created_at.*' => ['required', 'date'],
+            'created_at.*' => ['bail', 'required', 'date_format:Y-m-d', 'after_or_equal:created_at.0'],
         ];
-    }
-
-    protected function prepareForValidation(): void
-    {
-        foreach (['successful'] as $field) {
-            $value = $this->query($field);
-
-            if ($value === 'true' || $value === 'false') {
-                $this->merge([$field => $value === 'true']);
-            }
-        }
     }
 }

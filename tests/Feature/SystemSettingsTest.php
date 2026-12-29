@@ -360,7 +360,7 @@ class SystemSettingsTest extends TestCase
         $ordinary = SystemConfig::factory()->create(['key' => 'custom.setting']);
         $this->patchJson(ApiRouting::path('/admin/system-configs/').$ordinary->id, ['value' => 'changed'], $headers)
             ->assertOk()
-            ->assertJsonPath('data.system_config.value', 'changed');
+            ->assertJsonPath('data.value', 'changed');
         $this->deleteJson(ApiRouting::path('/admin/system-configs/').$ordinary->id, [], $headers)->assertOk();
         $this->assertModelMissing($ordinary);
     }

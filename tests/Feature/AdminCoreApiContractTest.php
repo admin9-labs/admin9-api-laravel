@@ -38,7 +38,7 @@ class AdminCoreApiContractTest extends TestCase
             ->assertHeader('X-Request-Id');
 
         $payload = $response->json();
-        $this->assertSame($this->collectionTopLevelKeys(), array_keys($payload));
+        $this->assertSame($this->unpaginatedTopLevelKeys(), array_keys($payload));
         $this->assertArrayNotHasKey('meta', $payload);
         $this->assertArrayNotHasKey('links', $payload);
 
@@ -73,7 +73,7 @@ class AdminCoreApiContractTest extends TestCase
         $this->assertNoLegacyPermissionRouteFields($user);
     }
 
-    public function test_menu_write_responses_keep_stable_nested_menu_shape(): void
+    public function test_menu_responses_return_flat_resources(): void
     {
         $permission = $this->createAdminPermission('system.contract.menu');
         $token = $this->managerTokenFor([
@@ -98,20 +98,20 @@ class AdminCoreApiContractTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.menu.type', Menu::TYPE_PAGE)
-            ->assertJsonPath('data.menu.permission_ids', [$permission->id])
-            ->assertJsonPath('data.menu.permission_names', [$permission->name])
-            ->assertJsonPath('data.menu.permissions.0.name', $permission->name);
+            ->assertJsonPath('data.type', Menu::TYPE_PAGE)
+            ->assertJsonPath('data.permission_ids', [$permission->id])
+            ->assertJsonPath('data.permission_names', [$permission->name])
+            ->assertJsonPath('data.permissions.0.name', $permission->name);
 
-        $this->assertWrappedResourceShape($create, 'menu', $this->menuResourceKeys());
+        $this->assertResourceShape($create, $this->menuResourceKeys());
 
-        $menuId = $create->json('data.menu.id');
+        $menuId = $create->json('data.id');
         $this->assertIsInt($menuId);
 
         $show = $this->getJson(ApiRouting::path('/admin/menus/').$menuId, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
-        $this->assertWrappedResourceShape($show, 'menu', $this->menuResourceKeys());
+        $this->assertResourceShape($show, $this->menuResourceKeys());
 
         $update = $this->patchJson(ApiRouting::path('/admin/menus/').$menuId, [
             'type' => Menu::TYPE_BUTTON,
@@ -122,13 +122,13 @@ class AdminCoreApiContractTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.menu.type', Menu::TYPE_BUTTON)
-            ->assertJsonPath('data.menu.parent_id', $buttonParent->id)
-            ->assertJsonPath('data.menu.is_visible', false);
-        $this->assertWrappedResourceShape($update, 'menu', $this->menuResourceKeys());
+            ->assertJsonPath('data.type', Menu::TYPE_BUTTON)
+            ->assertJsonPath('data.parent_id', $buttonParent->id)
+            ->assertJsonPath('data.is_visible', false);
+        $this->assertResourceShape($update, $this->menuResourceKeys());
     }
 
-    public function test_permission_write_responses_keep_stable_nested_permission_shape(): void
+    public function test_permission_responses_return_flat_resources(): void
     {
         $token = $this->managerTokenFor([
             'system.permission.create',
@@ -146,18 +146,18 @@ class AdminCoreApiContractTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.permission.guard_name', 'admin')
-            ->assertJsonPath('data.permission.is_system', false);
+            ->assertJsonPath('data.guard_name', 'admin')
+            ->assertJsonPath('data.is_system', false);
 
-        $this->assertWrappedResourceShape($create, 'permission', $this->permissionResourceKeys());
+        $this->assertResourceShape($create, $this->permissionResourceKeys());
 
-        $permissionId = $create->json('data.permission.id');
+        $permissionId = $create->json('data.id');
         $this->assertIsInt($permissionId);
 
         $show = $this->getJson(ApiRouting::path('/admin/permissions/').$permissionId, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
-        $this->assertWrappedResourceShape($show, 'permission', $this->permissionResourceKeys());
+        $this->assertResourceShape($show, $this->permissionResourceKeys());
 
         $update = $this->patchJson(ApiRouting::path('/admin/permissions/').$permissionId, [
             'display_name' => 'Contract Read',
@@ -165,12 +165,12 @@ class AdminCoreApiContractTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.permission.display_name', 'Contract Read')
-            ->assertJsonPath('data.permission.is_active', false);
-        $this->assertWrappedResourceShape($update, 'permission', $this->permissionResourceKeys());
+            ->assertJsonPath('data.display_name', 'Contract Read')
+            ->assertJsonPath('data.is_active', false);
+        $this->assertResourceShape($update, $this->permissionResourceKeys());
     }
 
-    public function test_role_write_and_sync_responses_keep_stable_nested_role_shape(): void
+    public function test_role_and_sync_responses_return_flat_resources(): void
     {
         $permission = $this->createAdminPermission('dynamic.contract.role');
         $token = $this->managerTokenFor([
@@ -185,30 +185,39 @@ class AdminCoreApiContractTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.role.guard_name', 'admin')
-            ->assertJsonPath('data.role.permissions.0.name', $permission->name);
+            ->assertJsonPath('data.guard_name', 'admin')
+            ->assertJsonPath('data.permissions.0.name', $permission->name);
 
-        $this->assertWrappedResourceShape($create, 'role', $this->roleResourceKeys());
-        $this->assertPermissionCollectionShape($create->json('data.role.permissions'));
+        $this->assertResourceShape($create, $this->roleResourceKeys());
+        $this->assertPermissionCollectionShape($create->json('data.permissions'));
 
-        $roleId = $create->json('data.role.id');
+        $roleId = $create->json('data.id');
         $this->assertIsInt($roleId);
 
         $show = $this->getJson(ApiRouting::path('/admin/roles/').$roleId, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
-        $this->assertWrappedResourceShape($show, 'role', $this->roleResourceKeys());
+        $this->assertResourceShape($show, $this->roleResourceKeys());
+
+        $update = $this->patchJson(ApiRouting::path('/admin/roles/').$roleId, [
+            'name' => 'renamed-contract-role',
+        ], ['Authorization' => 'Bearer '.$token])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.name', 'renamed-contract-role')
+            ->assertJsonPath('data.permissions.0.name', $permission->name);
+        $this->assertResourceShape($update, $this->roleResourceKeys());
 
         $sync = $this->putJson(ApiRouting::path('/admin/roles/').$roleId.'/permissions', [
             'permissions' => [],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.role.permissions', []);
-        $this->assertWrappedResourceShape($sync, 'role', $this->roleResourceKeys());
+            ->assertJsonPath('data.permissions', []);
+        $this->assertResourceShape($sync, $this->roleResourceKeys());
     }
 
-    public function test_user_write_and_role_sync_responses_keep_stable_nested_user_shape(): void
+    public function test_user_and_role_sync_responses_return_flat_resources(): void
     {
         Role::findOrCreate('contract-user-role', 'admin');
         $token = $this->managerTokenFor([
@@ -226,37 +235,66 @@ class AdminCoreApiContractTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.user.email', 'contract-user@example.com');
+            ->assertJsonPath('data.email', 'contract-user@example.com');
 
-        $this->assertWrappedResourceShape($create, 'user', $this->userResourceKeys());
-        $this->assertArrayNotHasKey('password', $create->json('data.user'));
+        $this->assertResourceShape($create, $this->userResourceKeys());
+        $this->assertArrayNotHasKey('password', $create->json('data'));
 
-        $userId = $create->json('data.user.id');
+        $userId = $create->json('data.id');
         $this->assertIsInt($userId);
 
         $show = $this->getJson(ApiRouting::path('/admin/users/').$userId, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
-        $this->assertWrappedResourceShape($show, 'user', $this->userResourceKeys());
+        $this->assertResourceShape($show, $this->userResourceKeys());
 
         $update = $this->patchJson(ApiRouting::path('/admin/users/').$userId, [
             'name' => 'Contract User Updated',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.user.name', 'Contract User Updated');
-        $this->assertWrappedResourceShape($update, 'user', $this->userResourceKeys());
+            ->assertJsonPath('data.name', 'Contract User Updated');
+        $this->assertResourceShape($update, $this->userResourceKeys());
 
         $sync = $this->putJson(ApiRouting::path('/admin/users/').$userId.'/roles', [
             'roles' => ['contract-user-role'],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.user.roles.0.name', 'contract-user-role');
-        $this->assertWrappedResourceShape($sync, 'user', $this->userResourceKeys());
+            ->assertJsonPath('data.roles.0.name', 'contract-user-role');
+        $this->assertResourceShape($sync, $this->userResourceKeys());
     }
 
-    public function test_dictionary_type_write_responses_keep_stable_nested_shape(): void
+    #[DataProvider('partialUpdateResources')]
+    public function test_partial_updates_reject_put_with_405_and_advertise_patch(string $resource): void
+    {
+        $response = $this->putJson(ApiRouting::path("/admin/{$resource}/1"))
+            ->assertMethodNotAllowed()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', 405);
+
+        $this->assertStringContainsString('PATCH', implode(', ', $response->headers->all('Allow')));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function partialUpdateResources(): array
+    {
+        return [
+            'dictionary types' => ['dictionary-types'],
+            'dictionary items' => ['dictionary-items'],
+            'system configs' => ['system-configs'],
+            'menus' => ['menus'],
+            'roles' => ['roles'],
+            'permissions' => ['permissions'],
+            'users' => ['users'],
+            'members' => ['members'],
+            'files' => ['files'],
+        ];
+    }
+
+    public function test_dictionary_type_responses_return_flat_resources(): void
     {
         $token = $this->managerTokenFor([
             'system.dictionary.create',
@@ -273,28 +311,34 @@ class AdminCoreApiContractTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.dictionary_type.items_count', 0);
+            ->assertJsonPath('data.items_count', 0);
 
-        $this->assertWrappedResourceShape($create, 'dictionary_type', $this->dictionaryTypeResourceKeys());
+        $this->assertResourceShape($create, $this->dictionaryTypeResourceKeys());
 
-        $typeId = $create->json('data.dictionary_type.id');
+        $typeId = $create->json('data.id');
         $this->assertIsInt($typeId);
 
         $show = $this->getJson(ApiRouting::path('/admin/dictionary-types/').$typeId, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
-        $this->assertWrappedResourceShape($show, 'dictionary_type', $this->dictionaryTypeResourceKeys());
+        $this->assertResourceShape($show, $this->dictionaryTypeResourceKeys());
 
         $update = $this->patchJson(ApiRouting::path('/admin/dictionary-types/').$typeId, [
             'name' => 'Contract Status Updated',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.dictionary_type.name', 'Contract Status Updated');
-        $this->assertWrappedResourceShape($update, 'dictionary_type', $this->dictionaryTypeResourceKeys());
+            ->assertJsonPath('data.name', 'Contract Status Updated')
+            ->assertJsonPath('data.code', 'contract_status');
+        $this->assertResourceShape($update, $this->dictionaryTypeResourceKeys());
+        $this->assertDatabaseHas('dictionary_types', [
+            'id' => $typeId,
+            'name' => 'Contract Status Updated',
+            'code' => 'contract_status',
+        ]);
     }
 
-    public function test_dictionary_item_write_responses_keep_stable_nested_shape(): void
+    public function test_dictionary_item_responses_return_flat_resources(): void
     {
         $token = $this->managerTokenFor([
             'system.dictionary.create',
@@ -306,7 +350,7 @@ class AdminCoreApiContractTest extends TestCase
             'code' => 'item_contract_type',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->json('data.dictionary_type.id');
+            ->json('data.id');
         $this->assertIsInt($typeId);
 
         $create = $this->postJson(ApiRouting::path('/admin/dictionary-items'), [
@@ -320,29 +364,29 @@ class AdminCoreApiContractTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.dictionary_item.type.id', $typeId);
+            ->assertJsonPath('data.type.id', $typeId);
 
-        $this->assertWrappedResourceShape($create, 'dictionary_item', $this->dictionaryItemResourceKeys());
-        $this->assertSame($this->nestedDictionaryTypeResourceKeys(), array_keys($create->json('data.dictionary_item.type')));
+        $this->assertResourceShape($create, $this->dictionaryItemResourceKeys());
+        $this->assertSame($this->nestedDictionaryTypeResourceKeys(), array_keys($create->json('data.type')));
 
-        $itemId = $create->json('data.dictionary_item.id');
+        $itemId = $create->json('data.id');
         $this->assertIsInt($itemId);
 
         $show = $this->getJson(ApiRouting::path('/admin/dictionary-items/').$itemId, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
-        $this->assertWrappedResourceShape($show, 'dictionary_item', $this->dictionaryItemResourceKeys());
+        $this->assertResourceShape($show, $this->dictionaryItemResourceKeys());
 
         $update = $this->patchJson(ApiRouting::path('/admin/dictionary-items/').$itemId, [
             'name' => 'Enabled Updated',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.dictionary_item.name', 'Enabled Updated');
-        $this->assertWrappedResourceShape($update, 'dictionary_item', $this->dictionaryItemResourceKeys());
+            ->assertJsonPath('data.name', 'Enabled Updated');
+        $this->assertResourceShape($update, $this->dictionaryItemResourceKeys());
     }
 
-    public function test_system_config_write_responses_keep_stable_nested_shape(): void
+    public function test_system_config_responses_return_flat_resources(): void
     {
         $token = $this->managerTokenFor([
             'system.config.create',
@@ -363,25 +407,25 @@ class AdminCoreApiContractTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.value.enabled', true);
+            ->assertJsonPath('data.value.enabled', true);
 
-        $this->assertWrappedResourceShape($create, 'system_config', $this->systemConfigResourceKeys());
+        $this->assertResourceShape($create, $this->systemConfigResourceKeys());
 
-        $configId = $create->json('data.system_config.id');
+        $configId = $create->json('data.id');
         $this->assertIsInt($configId);
 
         $show = $this->getJson(ApiRouting::path('/admin/system-configs/').$configId, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
-        $this->assertWrappedResourceShape($show, 'system_config', $this->systemConfigResourceKeys());
+        $this->assertResourceShape($show, $this->systemConfigResourceKeys());
 
         $update = $this->patchJson(ApiRouting::path('/admin/system-configs/').$configId, [
             'name' => 'Contract Config Updated',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.name', 'Contract Config Updated');
-        $this->assertWrappedResourceShape($update, 'system_config', $this->systemConfigResourceKeys());
+            ->assertJsonPath('data.name', 'Contract Config Updated');
+        $this->assertResourceShape($update, $this->systemConfigResourceKeys());
     }
 
     /**
@@ -606,20 +650,19 @@ class AdminCoreApiContractTest extends TestCase
     /**
      * @param  array<int, string>  $resourceKeys
      */
-    private function assertWrappedResourceShape(TestResponse $response, string $resourceKey, array $resourceKeys): void
+    private function assertResourceShape(TestResponse $response, array $resourceKeys): void
     {
         $payload = $response->json();
 
-        $this->assertSame($this->collectionTopLevelKeys(), array_keys($payload));
-        $this->assertSame([$resourceKey], array_keys($payload['data']));
-        $this->assertSame($resourceKeys, array_keys($payload['data'][$resourceKey]));
-        $this->assertNoLegacyPermissionRouteFields($payload['data'][$resourceKey]);
+        $this->assertSame($this->unpaginatedTopLevelKeys(), array_keys($payload));
+        $this->assertSame($resourceKeys, array_keys($payload['data']));
+        $this->assertNoLegacyPermissionRouteFields($payload['data']);
     }
 
     /**
      * @return array<int, string>
      */
-    private function collectionTopLevelKeys(): array
+    private function unpaginatedTopLevelKeys(): array
     {
         return ['success', 'code', 'message', 'data', 'request_id'];
     }

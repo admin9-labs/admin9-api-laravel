@@ -10,7 +10,7 @@ class MemberFilter extends AbstractFilter
     protected function rules(): array
     {
         return [
-            'search|like_any' => new LikeAny(['name', 'email', 'mobile']),
+            'keyword|like_any' => new LikeAny(['name', 'email', 'mobile']),
             'is_active',
         ];
     }

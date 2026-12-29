@@ -2,19 +2,20 @@
 
 namespace App\Http\Requests\Admin;
 
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
+use App\Http\Filters\SystemConfigFilter;
 
-class ListSystemConfigsRequest extends EfficientFormRequest
+class ListSystemConfigsRequest extends ListPaginatedRequest
 {
+    protected const BOOLEAN_FIELDS = ['is_public', 'is_active'];
+
     /**
      * @return array<string, array<int, string>>
      */
     public function rules(): array
     {
         return [
-            'page' => ['sometimes', 'integer', 'min:1'],
-            'page_size' => ['sometimes', 'integer'],
-            'sorts' => ['nullable', 'string', 'max:255'],
+            ...parent::rules(),
+            'sorts' => $this->sortRules(new SystemConfigFilter),
             'key' => ['nullable', 'string', 'max:150'],
             'name' => ['nullable', 'string', 'max:100'],
             'config_group' => ['nullable', 'string', 'max:100'],
@@ -23,16 +24,5 @@ class ListSystemConfigsRequest extends EfficientFormRequest
             'is_public' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
         ];
-    }
-
-    protected function prepareForValidation(): void
-    {
-        foreach (['is_public', 'is_active'] as $field) {
-            $value = $this->query($field);
-
-            if ($value === 'true' || $value === 'false') {
-                $this->merge([$field => $value === 'true']);
-            }
-        }
     }
 }

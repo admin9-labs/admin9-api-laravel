@@ -8,7 +8,6 @@ use App\Http\Resources\Admin\UserResource;
 use App\Models\User;
 use App\Support\Admin\ReservedAdminRole;
 use App\Support\Audit\AdminActivityRecorder;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -18,7 +17,7 @@ class UserRoleController extends Controller
 {
     public function __construct(private AdminActivityRecorder $activityRecorder) {}
 
-    public function update(SyncUserRolesRequest $request, User $user): JsonResponse
+    public function update(SyncUserRolesRequest $request, User $user): UserResource
     {
         $roles = $request->validated('roles');
         $actor = $request->user('admin');
@@ -63,9 +62,7 @@ class UserRoleController extends Controller
             return $user;
         }, attempts: 3);
 
-        return $this->success([
-            'user' => UserResource::make($user),
-        ]);
+        return UserResource::make($user);
     }
 
     /**

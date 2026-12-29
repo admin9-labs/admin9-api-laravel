@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\ListPaginatedRequest;
 use App\Http\Requests\Admin\ResetUserPasswordRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateUserRequest;
@@ -24,39 +25,38 @@ class UserController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index(): UserResourceCollection
+    public function index(ListPaginatedRequest $request): UserResourceCollection
     {
         return new UserResourceCollection(
-            User::query()->with('roles')->orderByDesc('id')->paginate()
+            User::query()
+                ->with('roles')
+                ->orderByDesc('id')
+                ->paginate(...$request->pagination())
         );
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreUserRequest $request): JsonResponse
+    public function store(StoreUserRequest $request): UserResource
     {
         $user = DB::transaction(fn (): User => User::query()->create($request->validated()));
 
-        return $this->success([
-            'user' => UserResource::make($user->load('roles')),
-        ]);
+        return UserResource::make($user->load('roles'));
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(User $user): JsonResponse
+    public function show(User $user): UserResource
     {
-        return $this->success([
-            'user' => UserResource::make($user->load('roles')),
-        ]);
+        return UserResource::make($user->load('roles'));
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(UpdateUserRequest $request, User $user): JsonResponse
+    public function update(UpdateUserRequest $request, User $user): UserResource
     {
         $validated = $request->validated();
 
@@ -90,9 +90,7 @@ class UserController extends Controller
             return $user;
         }, attempts: 3);
 
-        return $this->success([
-            'user' => UserResource::make($user->refresh()->load('roles')),
-        ]);
+        return UserResource::make($user->refresh()->load('roles'));
     }
 
     /**

@@ -39,7 +39,7 @@ class ActivityAuditTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', true);
 
-        $menuId = $create->json('data.menu.id');
+        $menuId = $create->json('data.id');
         $this->assertIsInt($menuId);
 
         $this->patchJson(ApiRouting::path('/admin/menus/').$menuId, [
@@ -99,7 +99,7 @@ class ActivityAuditTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', true);
 
-        $userId = $create->json('data.user.id');
+        $userId = $create->json('data.id');
         $this->assertIsInt($userId);
 
         /** @var Activity $createdActivity */
@@ -145,7 +145,7 @@ class ActivityAuditTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', true);
 
-        $roleId = $roleResponse->json('data.role.id');
+        $roleId = $roleResponse->json('data.id');
         $this->assertIsInt($roleId);
 
         $this->putJson(ApiRouting::path('/admin/roles/').$roleId.'/permissions', [
@@ -188,7 +188,7 @@ class ActivityAuditTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', true);
 
-        $roleId = $roleResponse->json('data.role.id');
+        $roleId = $roleResponse->json('data.id');
         $this->assertIsInt($roleId);
 
         $this->patchJson(ApiRouting::path('/admin/roles/').$roleId, [
@@ -231,7 +231,7 @@ class ActivityAuditTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', true);
 
-        $permissionId = $create->json('data.permission.id');
+        $permissionId = $create->json('data.id');
         $this->assertIsInt($permissionId);
         $permission = Permission::query()->findOrFail($permissionId);
 
@@ -400,7 +400,7 @@ class ActivityAuditTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', true);
 
-        $configId = $create->json('data.system_config.id');
+        $configId = $create->json('data.id');
         $this->assertIsInt($configId);
 
         /** @var Activity $createdActivity */

@@ -20,6 +20,8 @@ class PermissionController extends Controller
 {
     private const ADMIN_GUARD = 'admin';
 
+    private const MENU_REFERENCE_CONFLICT = 'Permissions used by menus cannot be deleted. Detach the menus first.';
+
     public function __construct(private AdminActivityRecorder $activityRecorder) {}
 
     /**
@@ -40,7 +42,7 @@ class PermissionController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StorePermissionRequest $request): JsonResponse
+    public function store(StorePermissionRequest $request): PermissionResource
     {
         $validated = $request->validated();
 
@@ -57,27 +59,23 @@ class PermissionController extends Controller
             return $permission;
         });
 
-        return $this->success([
-            'permission' => PermissionResource::make($permission->refresh()),
-        ]);
+        return PermissionResource::make($permission->refresh());
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(Permission $permission): JsonResponse
+    public function show(Permission $permission): PermissionResource
     {
         $this->abortIfNotAdminGuard($permission);
 
-        return $this->success([
-            'permission' => PermissionResource::make($permission),
-        ]);
+        return PermissionResource::make($permission);
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(UpdatePermissionRequest $request, Permission $permission): JsonResponse
+    public function update(UpdatePermissionRequest $request, Permission $permission): PermissionResource
     {
         $this->abortIfNotAdminGuard($permission);
         $validated = $request->validated();
@@ -107,9 +105,7 @@ class PermissionController extends Controller
             DB::afterCommit(fn () => app(PermissionRegistrar::class)->forgetCachedPermissions());
         });
 
-        return $this->success([
-            'permission' => PermissionResource::make($permission->refresh()),
-        ]);
+        return PermissionResource::make($permission->refresh());
     }
 
     /**
@@ -120,7 +116,7 @@ class PermissionController extends Controller
         $this->abortIfNotAdminGuard($permission);
 
         try {
-            $errorMessage = DB::transaction(function () use ($permission): ?string {
+            DB::transaction(function () use ($permission): void {
                 $lockedPermission = Permission::query()
                     ->whereKey($permission->getKey())
                     ->lockForUpdate()
@@ -129,40 +125,20 @@ class PermissionController extends Controller
                 abort_if($lockedPermission === null, 404, 'Permission not found');
                 $this->abortIfNotAdminGuard($lockedPermission);
 
-                if ($this->isSystemPermission($lockedPermission)) {
-                    return 'System permissions cannot be deleted.';
-                }
-
-                if ($lockedPermission->menus()->exists()) {
-                    return 'Permissions used by menus cannot be deleted. Detach the menus first.';
-                }
-
-                if ($lockedPermission->roles()->exists() || $lockedPermission->users()->exists()) {
-                    return 'Assigned permissions cannot be deleted.';
-                }
+                abort_if($this->isSystemPermission($lockedPermission), 409, 'System permissions cannot be deleted.');
+                abort_if($lockedPermission->menus()->exists(), 409, self::MENU_REFERENCE_CONFLICT);
+                abort_if($lockedPermission->roles()->exists() || $lockedPermission->users()->exists(), 409, 'Assigned permissions cannot be deleted.');
 
                 $old = $this->auditableAttributes($lockedPermission);
                 $lockedPermission->delete();
                 $this->activityRecorder->record($lockedPermission, 'deleted', ['old' => $old]);
                 app(PermissionRegistrar::class)->forgetCachedPermissions();
                 DB::afterCommit(fn () => app(PermissionRegistrar::class)->forgetCachedPermissions());
-
-                return null;
             });
         } catch (QueryException $exception) {
-            if ($permission->menus()->exists()) {
-                return $this->error(
-                    'Permissions used by menus cannot be deleted. Detach the menus first.',
-                    code: 422,
-                    status: 422,
-                );
-            }
+            abort_if($permission->menus()->exists(), 409, self::MENU_REFERENCE_CONFLICT);
 
             throw $exception;
-        }
-
-        if ($errorMessage !== null) {
-            return $this->error($errorMessage, code: 422, status: 422);
         }
 
         return $this->success(message: 'deleted');

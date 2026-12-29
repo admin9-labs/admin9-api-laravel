@@ -41,12 +41,12 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.key', 'site.name')
-            ->assertJsonPath('data.system_config.value', 'Admin9')
-            ->assertJsonPath('data.system_config.is_public', true)
+            ->assertJsonPath('data.key', 'site.name')
+            ->assertJsonPath('data.value', 'Admin9')
+            ->assertJsonPath('data.is_public', true)
             ->assertHeader('X-Request-Id');
 
-        $configId = $create->json('data.system_config.id');
+        $configId = $create->json('data.id');
         $this->assertIsInt($configId);
 
         $this->postJson(ApiRouting::path('/admin/system-configs'), [
@@ -93,7 +93,7 @@ class SystemConfigManagementTest extends TestCase
         $this->getJson(ApiRouting::path('/admin/system-configs/').$flags->id, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.value', true);
+            ->assertJsonPath('data.value', true);
 
         $this->patchJson(ApiRouting::path('/admin/system-configs/').$configId, [
             'value' => '{invalid-json',
@@ -110,8 +110,8 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.name', '站点设置')
-            ->assertJsonPath('data.system_config.value.title', 'Admin9');
+            ->assertJsonPath('data.name', '站点设置')
+            ->assertJsonPath('data.value.title', 'Admin9');
 
         /** @var Activity $activity */
         $activity = Activity::query()
@@ -186,7 +186,7 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.value', 123);
+            ->assertJsonPath('data.value', 123);
 
         $this->postJson(ApiRouting::path('/admin/system-configs'), [
             'name' => 'Valid boolean',
@@ -196,7 +196,7 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.value', false);
+            ->assertJsonPath('data.value', false);
 
         $this->postJson(ApiRouting::path('/admin/system-configs'), [
             'name' => 'Valid json',
@@ -206,7 +206,7 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.value.enabled', true);
+            ->assertJsonPath('data.value.enabled', true);
     }
 
     public function test_system_config_rejects_array_types_without_server_errors(): void
@@ -291,7 +291,7 @@ class SystemConfigManagementTest extends TestCase
                 'value' => $value,
             ], $headers)->assertOk();
 
-            $actual = json_decode($response->getContent())->data->system_config->value;
+            $actual = json_decode($response->getContent())->data->value;
             $this->assertEquals(json_decode($value), $actual);
             $this->assertSame(get_debug_type(json_decode($value)), get_debug_type($actual));
         }
@@ -317,13 +317,13 @@ class SystemConfigManagementTest extends TestCase
         foreach (SystemConfig::allowedTypes() as $type) {
             $response = $this->postJson(ApiRouting::path('/admin/system-configs'), [
                 'name' => 'Nullable config', 'key' => 'nullable.'.$type, 'type' => $type, 'value' => null,
-            ], $headers)->assertOk()->assertJsonPath('data.system_config.value', null);
-            $id = $response->json('data.system_config.id');
+            ], $headers)->assertOk()->assertJsonPath('data.value', null);
+            $id = $response->json('data.id');
             $value = $type === SystemConfig::TYPE_BOOLEAN ? 'true' : '123';
 
             $this->patchJson(ApiRouting::path('/admin/system-configs/').$id, ['value' => $value], $headers)->assertOk();
             $this->patchJson(ApiRouting::path('/admin/system-configs/').$id, ['value' => null], $headers)
-                ->assertOk()->assertJsonPath('data.system_config.value', null);
+                ->assertOk()->assertJsonPath('data.value', null);
             $this->assertNull(SystemConfig::query()->findOrFail($id)->value);
         }
     }
@@ -384,8 +384,8 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.name', '普通公开配置更新')
-            ->assertJsonPath('data.system_config.value.title', 'Admin9');
+            ->assertJsonPath('data.name', '普通公开配置更新')
+            ->assertJsonPath('data.value.title', 'Admin9');
     }
 
     public function test_system_config_filters_use_package_like_resolvers_for_keyword_search(): void

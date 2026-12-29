@@ -29,14 +29,14 @@ class DictionaryItemController extends Controller
                 ->with('type')
                 ->filter(DictionaryItemFilter::class, $request->validated())
                 ->ordered()
-                ->paginate()
+                ->paginate(...$request->pagination())
         );
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreDictionaryItemRequest $request): JsonResponse
+    public function store(StoreDictionaryItemRequest $request): DictionaryItemResource
     {
         $dictionaryItem = DB::transaction(function () use ($request): DictionaryItem {
             $this->lockDictionaryType((int) $request->validated('dictionary_type_id'));
@@ -45,25 +45,21 @@ class DictionaryItemController extends Controller
             return DictionaryItem::query()->create($request->validated());
         }, attempts: 3);
 
-        return $this->success([
-            'dictionary_item' => DictionaryItemResource::make($dictionaryItem->load('type')),
-        ]);
+        return DictionaryItemResource::make($dictionaryItem->load('type'));
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(DictionaryItem $dictionaryItem): JsonResponse
+    public function show(DictionaryItem $dictionaryItem): DictionaryItemResource
     {
-        return $this->success([
-            'dictionary_item' => DictionaryItemResource::make($dictionaryItem->load('type')),
-        ]);
+        return DictionaryItemResource::make($dictionaryItem->load('type'));
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(UpdateDictionaryItemRequest $request, DictionaryItem $dictionaryItem): JsonResponse
+    public function update(UpdateDictionaryItemRequest $request, DictionaryItem $dictionaryItem): DictionaryItemResource
     {
         $dictionaryItem = DB::transaction(function () use ($request, $dictionaryItem): DictionaryItem {
             $dictionaryItem = DictionaryItem::query()->lockForUpdate()->findOrFail($dictionaryItem->getKey());
@@ -75,9 +71,7 @@ class DictionaryItemController extends Controller
             return $dictionaryItem;
         }, attempts: 3);
 
-        return $this->success([
-            'dictionary_item' => DictionaryItemResource::make($dictionaryItem->refresh()->load('type')),
-        ]);
+        return DictionaryItemResource::make($dictionaryItem->refresh()->load('type'));
     }
 
     /**

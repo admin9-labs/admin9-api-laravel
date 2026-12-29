@@ -16,7 +16,7 @@ class LoginLogController extends Controller
             LoginLog::query()
                 ->filter(LoginLogFilter::class, $request->validated())
                 ->latestFirst()
-                ->paginate()
+                ->paginate(...$request->pagination())
         );
     }
 }

@@ -24,10 +24,10 @@ class AdminFileDirectoryManagementTest extends TestCase
     {
         $headers = $this->headersFor(self::PERMISSIONS);
         $root = $this->postJson(ApiRouting::path('/admin/file-directories'), ['name' => '  Photos  '], $headers)
-            ->assertOk()->assertJsonPath('data.directory.name', 'Photos')->assertJsonPath('data.directory.parent_id', null);
-        $rootId = $root->json('data.directory.id');
+            ->assertOk()->assertJsonPath('data.name', 'Photos')->assertJsonPath('data.parent_id', null);
+        $rootId = $root->json('data.id');
         $childId = $this->postJson(ApiRouting::path('/admin/file-directories'), ['name' => 'News', 'parent_id' => $rootId], $headers)
-            ->assertOk()->json('data.directory.id');
+            ->assertOk()->json('data.id');
         $this->postJson(ApiRouting::path('/admin/file-directories'), ['name' => 'News', 'parent_id' => $rootId], $headers)
             ->assertUnprocessable()->assertJsonValidationErrors('name');
         $this->postJson(ApiRouting::path('/admin/file-directories'), ['name' => 'News'], $headers)->assertOk();
@@ -59,12 +59,13 @@ class AdminFileDirectoryManagementTest extends TestCase
         File::factory()->create(['type' => 'audio', 'directory_id' => $directory->id]);
         $ungrouped = File::factory()->create(['type' => 'image']);
         $this->getJson(ApiRouting::path('/admin/files').'?'.http_build_query([
-            'directory_id' => $directory->id, 'types' => ['image', 'video'], 'per_page' => 2, 'page' => 2,
+            'directory_id' => $directory->id, 'types' => ['image', 'video'], 'page_size' => 2, 'page' => 2,
         ]), $headers)->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('meta.total', 4)->assertJsonPath('meta.page', 2)
             ->assertJsonPath('data.0.directory_id', $directory->id);
         $this->getJson(ApiRouting::path('/admin/files').'?ungrouped=true', $headers)
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $ungrouped->id);
-        $this->getJson(ApiRouting::path('/admin/files').'?type=image&types[]=video', $headers)->assertUnprocessable();
+        $this->getJson(ApiRouting::path('/admin/files').'?type=image&types[]=video', $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('type');
         $this->getJson(ApiRouting::path('/admin/files').'?ungrouped=true&directory_id='.$directory->id, $headers)->assertUnprocessable();
         $this->getJson(ApiRouting::path('/admin/files').'?types[]=archive', $headers)->assertUnprocessable();
     }
@@ -76,7 +77,7 @@ class AdminFileDirectoryManagementTest extends TestCase
         $directory = FileDirectory::factory()->create();
         $this->post(ApiRouting::path('/admin/files'), [
             'file' => UploadedFile::fake()->image('cover.png'), 'directory_id' => $directory->id, 'allowed_types' => ['video', 'image'],
-        ], $headers + ['Accept' => 'application/json'])->assertOk()->assertJsonPath('data.file.directory_id', $directory->id);
+        ], $headers + ['Accept' => 'application/json'])->assertOk()->assertJsonPath('data.directory_id', $directory->id);
         $this->post(ApiRouting::path('/admin/files'), [
             'file' => UploadedFile::fake()->image('blocked.png'), 'allowed_types' => ['video'],
         ], $headers + ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('file');
@@ -94,7 +95,7 @@ class AdminFileDirectoryManagementTest extends TestCase
         $directory = FileDirectory::factory()->create();
         $file = File::factory()->create();
         $url = Storage::disk('public')->url($file->path);
-        $this->putJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => $directory->id], $headers)->assertOk();
+        $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => $directory->id], $headers)->assertOk();
         $this->assertSame($directory->id, $file->refresh()->directory_id);
         $this->putJson(ApiRouting::path('/admin/files/by-url'), ['url' => $url, 'directory_id' => null], $headers)->assertOk();
         $this->assertNull($file->refresh()->directory_id);
@@ -105,8 +106,8 @@ class AdminFileDirectoryManagementTest extends TestCase
         $this->assertSame($directory->id, $audits[0]->properties['directory_id']);
         $this->assertSame($directory->id, $audits[1]->properties['previous_directory_id']);
         $this->assertNull($audits[1]->properties['directory_id']);
-        $this->putJson(ApiRouting::path('/admin/files/'.$file->id), [], $headers)->assertUnprocessable();
-        $this->putJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => 999999], $headers)->assertUnprocessable();
+        $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), [], $headers)->assertUnprocessable();
+        $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => 999999], $headers)->assertUnprocessable();
         $this->putJson(ApiRouting::path('/admin/files/by-url'), ['url' => $url.'?download=1', 'directory_id' => null], $headers)->assertNotFound();
     }
 
@@ -115,7 +116,7 @@ class AdminFileDirectoryManagementTest extends TestCase
         $headers = $this->headersFor(['system.file.update']);
         foreach ([['status' => 'pending'], ['status' => 'failed'], ['deletion_token' => fake()->uuid()]] as $attributes) {
             $file = File::factory()->create($attributes);
-            $this->putJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => null], $headers)
+            $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => null], $headers)
                 ->assertUnprocessable()->assertJsonValidationErrors('file');
         }
     }
@@ -151,7 +152,7 @@ class AdminFileDirectoryManagementTest extends TestCase
         return [
             ['POST', '/admin/file-directories', ['name' => 'Blocked']],
             ['DELETE', '/admin/file-directories/1', []],
-            ['PUT', '/admin/files/1', ['directory_id' => null]],
+            ['PATCH', '/admin/files/1', ['directory_id' => null]],
             ['PUT', '/admin/files/by-url', ['url' => '/storage/test', 'directory_id' => null]],
             ['DELETE', '/admin/files/by-url', ['url' => '/storage/test']],
         ];

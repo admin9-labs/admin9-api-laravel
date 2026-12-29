@@ -32,19 +32,18 @@ class FileController extends Controller
 
     public function index(ListFileRequest $request): FileResourceCollection
     {
-        $validated = $request->validated();
         $files = File::query()
             ->where(fn (Builder $query): Builder => $query
                 ->whereNull('deletion_token')
                 ->orWhereNull('deletion_started_at')
                 ->orWhere('deletion_started_at', '<=', now()->subMinutes(File::DELETION_CLAIM_TTL_MINUTES)))
-            ->filter(FileFilter::class, $validated)
-            ->paginate($validated['per_page'] ?? null);
+            ->filter(FileFilter::class, $request->validated())
+            ->paginate(...$request->pagination());
 
         return new FileResourceCollection($files);
     }
 
-    public function store(StoreFileRequest $request): JsonResponse
+    public function store(StoreFileRequest $request): FileResource
     {
         /** @var User $actor */
         $actor = $request->user('admin');
@@ -54,7 +53,7 @@ class FileController extends Controller
         $directory = $directoryId === null ? null : FileDirectory::query()->findOrFail($directoryId);
         $file = $this->storeFile->handle($uploadedFile, $actor, $directory);
 
-        return $this->success(['file' => FileResource::make($file)]);
+        return FileResource::make($file);
     }
 
     public function update(File $file, UpdateFileRequest $request, MoveFile $moveFile): JsonResponse

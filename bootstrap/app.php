@@ -1,6 +1,5 @@
 <?php
 
-use App\Exceptions\ClientSafeException;
 use App\Http\Middleware\AddContext;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureJwtAuthenticationVersion;
@@ -74,11 +73,6 @@ return Application::configure(basePath: dirname(__DIR__))
             $responder = app(Responder::class);
 
             return match (true) {
-                $exception instanceof ClientSafeException => $responder->error(
-                    $exception->getMessage(),
-                    $exception->errorCode,
-                    status: $exception->status,
-                ),
                 $exception instanceof AuthenticationException => $responder->error(
                     'Unauthenticated',
                     code: Response::HTTP_UNAUTHORIZED,

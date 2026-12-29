@@ -2,12 +2,12 @@
 
 namespace Tests\Feature;
 
-use App\Exceptions\ClientSafeException;
 use App\Support\ApiRouting;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Mitoop\Http\ResponderConfig;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -50,48 +50,59 @@ class HttpErrorStatusTest extends TestCase
         $this->assertResponseRequestIdMatchesHeader($response);
     }
 
-    public function test_client_safe_exceptions_use_the_explicit_http_status(): void
+    public function test_state_conflicts_return_409_without_field_errors(): void
     {
-        Route::middleware('api')->get(ApiRouting::path('/_test/client-safe-conflict'), function (): void {
-            throw new ClientSafeException('Conflict', errorCode: 409, status: 409);
-        });
-        $response = $this->getJson(ApiRouting::path('/_test/client-safe-conflict'))->assertConflict()->assertJsonPath('success', false)->assertJsonPath('code', 409)->assertHeader('X-Request-Id');
-        $this->assertResponseRequestIdMatchesHeader($response);
-    }
-
-    public function test_client_safe_exceptions_use_the_configured_default_business_code(): void
-    {
-        app(ResponderConfig::class)->apply(['error' => 1200]);
-        Route::middleware('api')->get(ApiRouting::path('/_test/client-safe-default'), function (): void {
-            throw new ClientSafeException('Business error');
+        Route::middleware('api')->get(ApiRouting::path('/_test/conflict'), function (): void {
+            abort(409, 'Conflict');
         });
 
-        $this->getJson(ApiRouting::path('/_test/client-safe-default'))
-            ->assertOk()
-            ->assertJsonPath('code', 1200)
-            ->assertJsonPath('message', 'Business error');
-    }
-
-    public function test_business_error_codes_do_not_become_http_statuses(): void
-    {
-        Route::middleware('api')->get(ApiRouting::path('/_test/client-safe-business-error'), function (): void {
-            throw new ClientSafeException('Business error', errorCode: 1001);
-        });
-        $response = $this->getJson(ApiRouting::path('/_test/client-safe-business-error'))->assertOk()->assertJsonPath('success', false)->assertJsonPath('code', 1001)->assertHeader('X-Request-Id');
-        $this->assertResponseRequestIdMatchesHeader($response);
-    }
-
-    public function test_http_range_business_error_codes_do_not_become_http_statuses(): void
-    {
-        Route::middleware('api')->get(ApiRouting::path('/_test/client-safe-business-conflict'), function (): void {
-            throw new ClientSafeException('Business conflict', errorCode: 409);
-        });
-
-        $response = $this->getJson(ApiRouting::path('/_test/client-safe-business-conflict'))
-            ->assertOk()
+        $response = $this->getJson(ApiRouting::path('/_test/conflict'))
+            ->assertConflict()
             ->assertJsonPath('success', false)
             ->assertJsonPath('code', 409)
-            ->assertHeader('X-Request-Id');
+            ->assertJsonPath('message', 'Conflict')
+            ->assertJsonCount(0, 'errors')
+            ->assertJsonMissingPath('error_code');
+        $this->assertIsObject(json_decode($response->getContent())->errors);
+
+        $this->assertResponseRequestIdMatchesHeader($response);
+    }
+
+    public function test_validation_returns_422_regardless_of_the_configured_default_business_code(): void
+    {
+        app(ResponderConfig::class)->apply(['error' => 1200]);
+
+        $this->postJson(ApiRouting::path('/admin/auth/login'))
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 422)
+            ->assertJsonValidationErrors('email');
+    }
+
+    public function test_http_exception_status_takes_precedence_over_its_internal_code(): void
+    {
+        Route::middleware('api')->get(ApiRouting::path('/_test/forbidden'), function (): void {
+            throw new HttpException(403, 'Forbidden', code: 1001);
+        });
+
+        $response = $this->getJson(ApiRouting::path('/_test/forbidden'))
+            ->assertForbidden()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', 403);
+
+        $this->assertResponseRequestIdMatchesHeader($response);
+    }
+
+    public function test_unhandled_exception_with_an_http_range_code_still_returns_500(): void
+    {
+        Route::middleware('api')->get(ApiRouting::path('/_test/internal-error'), function (): void {
+            throw new RuntimeException('Internal detail', 409);
+        });
+
+        $response = $this->getJson(ApiRouting::path('/_test/internal-error'))
+            ->assertInternalServerError()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', 500)
+            ->assertJsonPath('message', 'Something went wrong');
 
         $this->assertResponseRequestIdMatchesHeader($response);
     }

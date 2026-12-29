@@ -72,23 +72,23 @@ class AdminFileManagementTest extends TestCase
             'file' => $uploadedFile,
         ], array_merge($headers, ['Accept' => 'application/json']))
             ->assertOk()
-            ->assertJsonPath('data.file.type', $expectedType)
-            ->assertJsonPath('data.file.mime_type', $expectedMimeType)
-            ->assertJsonPath('data.file.status', File::STATUS_READY)
-            ->assertJsonMissingPath('data.file.disk')
-            ->assertJsonMissingPath('data.file.path')
-            ->assertJsonMissingPath('data.file.created_by')
+            ->assertJsonPath('data.type', $expectedType)
+            ->assertJsonPath('data.mime_type', $expectedMimeType)
+            ->assertJsonPath('data.status', File::STATUS_READY)
+            ->assertJsonMissingPath('data.disk')
+            ->assertJsonMissingPath('data.path')
+            ->assertJsonMissingPath('data.created_by')
             ->assertHeader('X-Request-Id');
 
-        $file = File::query()->findOrFail($response->json('data.file.id'));
+        $file = File::query()->findOrFail($response->json('data.id'));
         $this->assertStringStartsWith('files/'.now()->format('Y/m').'/', $file->path);
-        $this->assertStringContainsString('/storage/files/', $response->json('data.file.url'));
+        $this->assertStringContainsString('/storage/files/', $response->json('data.url'));
         Storage::disk('public')->assertExists($file->path);
 
         if ($expectedType === 'image') {
-            $response->assertJsonPath('data.file.width', 32)->assertJsonPath('data.file.height', 24);
+            $response->assertJsonPath('data.width', 32)->assertJsonPath('data.height', 24);
         } else {
-            $response->assertJsonPath('data.file.width', null)->assertJsonPath('data.file.height', null);
+            $response->assertJsonPath('data.width', null)->assertJsonPath('data.height', null);
         }
     }
 
@@ -99,21 +99,21 @@ class AdminFileManagementTest extends TestCase
         File::factory()->create(['name' => 'needle.png', 'type' => 'image']);
         $headers = $this->authorizationHeader($this->managerTokenFor(self::PERMISSIONS));
 
-        $this->getJson(ApiRouting::path('/admin/files?search=needle&type=document&per_page=1'), $headers)
+        $this->getJson(ApiRouting::path('/admin/files?keyword=needle&types[]=document&page_size=1'), $headers)
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $matching->id)
             ->assertJsonPath('meta.page_size', 1)
             ->assertJsonPath('meta.total', 1);
 
-        $this->getJson(ApiRouting::path('/admin/files?per_page=2'), $headers)
+        $this->getJson(ApiRouting::path('/admin/files?page_size=2'), $headers)
             ->assertOk()
             ->assertJsonPath('data.0.name', 'needle.png')
             ->assertJsonPath('data.1.name', 'needle.pdf');
 
-        $this->getJson(ApiRouting::path('/admin/files?type=executable'), $headers)
+        $this->getJson(ApiRouting::path('/admin/files?types[]=executable'), $headers)
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('type');
+            ->assertJsonValidationErrors('types.0');
     }
 
     public function test_file_search_treats_sql_wildcards_as_literal_file_name_characters(): void
@@ -125,8 +125,8 @@ class AdminFileManagementTest extends TestCase
 
         foreach (['%', '_', '\\'] as $search) {
             $this->getJson(ApiRouting::adminPath('/files').'?'.http_build_query([
-                'search' => $search,
-                'type' => 'document',
+                'keyword' => $search,
+                'types' => ['document'],
             ]), $headers)
                 ->assertOk()
                 ->assertJsonCount(1, 'data')
@@ -145,7 +145,7 @@ class AdminFileManagementTest extends TestCase
                 'created_at' => $createdAt,
             ]));
 
-            $this->getJson(ApiRouting::adminPath('/files?search=').$file->name, $headers)
+            $this->getJson(ApiRouting::adminPath('/files?keyword=').$file->name, $headers)
                 ->assertOk()
                 ->assertJsonCount(1, 'data')
                 ->assertJsonPath('data.0.id', $file->id)
@@ -383,7 +383,7 @@ class AdminFileManagementTest extends TestCase
         $stored = $this->post(ApiRouting::path('/admin/files'), [
             'file' => UploadedFile::fake()->image('delete.jpg'),
         ], array_merge($headers, ['Accept' => 'application/json']))->assertOk();
-        $file = File::query()->findOrFail($stored->json('data.file.id'));
+        $file = File::query()->findOrFail($stored->json('data.id'));
 
         $this->deleteJson(ApiRouting::path('/admin/files/').$file->id, [], $headers)->assertOk();
         Storage::disk('public')->assertMissing($file->path);
@@ -495,7 +495,7 @@ class AdminFileManagementTest extends TestCase
         ]);
         Storage::disk('public')->put($matching->path, 'bytes');
 
-        $this->getJson(ApiRouting::path('/admin/files?search=needle&type=document'), $headers)
+        $this->getJson(ApiRouting::path('/admin/files?keyword=needle&types[]=document'), $headers)
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $matching->id)
@@ -598,14 +598,14 @@ class AdminFileManagementTest extends TestCase
         Storage::fake('public');
         File::factory()->count(100)->create(['created_by' => User::factory()->create()->id]);
         $headers = $this->authorizationHeader($this->managerTokenFor(self::PERMISSIONS));
-        $this->getJson(ApiRouting::path('/admin/files?per_page=1'), $headers)->assertOk();
+        $this->getJson(ApiRouting::path('/admin/files?page_size=1'), $headers)->assertOk();
         $queryCounts = [];
         DB::enableQueryLog();
 
         try {
             foreach ([1, 25, 100] as $pageSize) {
                 DB::flushQueryLog();
-                $this->getJson(ApiRouting::path('/admin/files?per_page=').$pageSize, $headers)
+                $this->getJson(ApiRouting::path('/admin/files?page_size=').$pageSize, $headers)
                     ->assertOk()
                     ->assertJsonCount($pageSize, 'data');
                 $queryCounts[] = count(DB::getQueryLog());
@@ -618,9 +618,9 @@ class AdminFileManagementTest extends TestCase
         $this->assertGreaterThan(0, $queryCounts[0]);
         $this->assertSame($queryCounts[0], $queryCounts[1]);
         $this->assertSame($queryCounts[0], $queryCounts[2]);
-        $this->getJson(ApiRouting::path('/admin/files?per_page=101'), $headers)
+        $this->getJson(ApiRouting::path('/admin/files?page_size=101'), $headers)
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('per_page');
+            ->assertJsonValidationErrors('page_size');
     }
 
     public function test_each_file_operation_requires_its_exact_permission(): void

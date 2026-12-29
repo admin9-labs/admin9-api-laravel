@@ -36,7 +36,7 @@ class FileDirectoryConcurrencyTest extends TestCase
             $file = File::factory()->create();
             $upload = UploadedFile::fake()->image('cover.png');
             $write = $operation === 'move'
-                ? ['method' => 'PUT', 'path' => '/admin/files/'.$file->id, 'payload' => ['directory_id' => $directory->id], 'token' => $token]
+                ? ['method' => 'PATCH', 'path' => '/admin/files/'.$file->id, 'payload' => ['directory_id' => $directory->id], 'token' => $token]
                 : ['method' => 'POST', 'path' => '/admin/files', 'payload' => ['directory_id' => $directory->id, 'allowed_types' => ['image']], 'upload' => $upload->getPathname(), 'token' => $token];
             [$deleted, $written] = $this->raceRequests($directory, [
                 ['method' => 'DELETE', 'path' => '/admin/file-directories/'.$directory->id, 'payload' => [], 'token' => $token],

@@ -41,7 +41,7 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
                 ]],
             ]);
 
-            $this->assertOneWriteRejected($results);
+            $this->assertDictionaryDeletionRace($results);
 
             if ($results[1]['status'] === 200) {
                 $this->assertModelExists($type);
@@ -68,7 +68,7 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
                 ]],
             ]);
 
-            $this->assertOneWriteRejected($results);
+            $this->assertDictionaryDeletionRace($results);
             $this->assertModelExists($item);
             $this->assertSame($results[1]['status'] === 200 ? $target->id : $sourceId, $item->fresh()->dictionary_type_id);
         }
@@ -85,7 +85,9 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
                 ['method' => 'PATCH', 'path' => '/admin/system-configs/'.$config->id, 'payload' => ['value' => 'not-an-integer']],
             ]);
 
-            $this->assertOneWriteRejected($results);
+            $statuses = array_column($results, 'status');
+            sort($statuses);
+            $this->assertSame([200, 422], $statuses, json_encode($results, JSON_THROW_ON_ERROR));
             $config->refresh();
             $this->assertSame($results[0]['status'] === 200 ? SystemConfig::TYPE_INTEGER : SystemConfig::TYPE_STRING, $config->type);
             $this->assertSame($results[0]['status'] === 200 ? '123' : 'not-an-integer', $config->value);
@@ -235,11 +237,14 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
     /**
      * @param  array<int, array{status: int, body: array<string, mixed>}>  $results
      */
-    private function assertOneWriteRejected(array $results): void
+    private function assertDictionaryDeletionRace(array $results): void
     {
         $statuses = array_column($results, 'status');
-        sort($statuses);
-        $this->assertSame([200, 422], $statuses, json_encode($results, JSON_THROW_ON_ERROR));
+        $this->assertContains($statuses, [[409, 200], [200, 422]], json_encode($results, JSON_THROW_ON_ERROR));
+
+        if ($statuses[1] === 422) {
+            $this->assertNotEmpty($results[1]['body']['errors']['dictionary_type_id']);
+        }
     }
 
     private function rounds(): int

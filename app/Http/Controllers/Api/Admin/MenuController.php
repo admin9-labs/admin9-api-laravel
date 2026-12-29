@@ -62,7 +62,7 @@ class MenuController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreMenuRequest $request): JsonResponse
+    public function store(StoreMenuRequest $request): MenuResource
     {
         $validated = $request->validated();
         /** @var array<int, int> $permissionIds */
@@ -99,25 +99,21 @@ class MenuController extends Controller
             return $menu;
         });
 
-        return $this->success([
-            'menu' => MenuResource::make($menu->load('children.permissions')),
-        ]);
+        return MenuResource::make($menu->load('children.permissions'));
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(Menu $menu): JsonResponse
+    public function show(Menu $menu): MenuResource
     {
-        return $this->success([
-            'menu' => MenuResource::make($menu->load(['children.permissions', 'permissions'])),
-        ]);
+        return MenuResource::make($menu->load(['children.permissions', 'permissions']));
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(UpdateMenuRequest $request, Menu $menu): JsonResponse
+    public function update(UpdateMenuRequest $request, Menu $menu): MenuResource
     {
         $validated = $request->validated();
         $shouldSyncPermissions = $request->exists('permission_ids');
@@ -164,9 +160,7 @@ class MenuController extends Controller
             return $menu->refresh()->load(['children.permissions', 'permissions']);
         }, 5);
 
-        return $this->success([
-            'menu' => MenuResource::make($menu),
-        ]);
+        return MenuResource::make($menu);
     }
 
     /**
@@ -174,18 +168,18 @@ class MenuController extends Controller
      */
     public function destroy(Menu $menu): JsonResponse
     {
-        $deleted = DB::transaction(function () use ($menu): bool {
+        DB::transaction(function () use ($menu): void {
             $lockedMenus = $this->lockMenuGraph();
             $lockedMenu = $lockedMenus->firstWhere('id', $menu->getKey());
 
             if (! $lockedMenu instanceof Menu) {
-                return true;
+                return;
             }
 
             if ($lockedMenus->contains(
                 fn (Menu $candidate): bool => (int) $candidate->parent_id === (int) $lockedMenu->getKey()
             )) {
-                return false;
+                abort(409, 'Menus with child menus cannot be deleted.');
             }
 
             $seedKey = $lockedMenu->getAttribute('seed_key');
@@ -198,17 +192,7 @@ class MenuController extends Controller
             }
 
             $lockedMenu->delete();
-
-            return true;
         }, 5);
-
-        if (! $deleted) {
-            return $this->error(
-                'Menus with child menus cannot be deleted.',
-                code: 422,
-                status: 422,
-            );
-        }
 
         return $this->success(message: 'deleted');
     }

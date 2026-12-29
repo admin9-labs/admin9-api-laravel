@@ -34,21 +34,22 @@ class AdminRoleSafetyTest extends TestCase
         $this->patchJson(ApiRouting::path('/admin/roles/').$role->id, [
             'name' => 'renamed-super-admin',
         ], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 409)
+            ->assertJsonPath('message', 'Reserved roles cannot be modified.');
 
         $this->putJson(ApiRouting::path('/admin/roles/').$role->id.'/permissions', [
             'permissions' => [],
         ], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 409);
 
         $this->deleteJson(ApiRouting::path('/admin/roles/').$role->id, [], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 409);
 
         $this->assertDatabaseHas('roles', [
             'id' => $role->id,
@@ -74,14 +75,14 @@ class AdminRoleSafetyTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.role.name', 'operator-renamed');
+            ->assertJsonPath('data.name', 'operator-renamed');
 
         $this->putJson(ApiRouting::path('/admin/roles/').$role->id.'/permissions', [
             'permissions' => [$replacementPermission->name],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.role.permissions.0.name', $replacementPermission->name);
+            ->assertJsonPath('data.permissions.0.name', $replacementPermission->name);
 
         $this->assertSame([$replacementPermission->name], $this->rolePermissionNames($role));
 
@@ -250,7 +251,7 @@ class AdminRoleSafetyTest extends TestCase
         $role->givePermissionTo($permission);
         $token = $this->managerTokenFor(['system.role.update']);
 
-        $this->putJson(ApiRouting::path("/admin/roles/{$role->id}"), [
+        $this->patchJson(ApiRouting::path("/admin/roles/{$role->id}"), [
             'name' => 'renamed-retained-role',
         ], ['Authorization' => 'Bearer '.$token])->assertOk();
 
@@ -279,6 +280,8 @@ class AdminRoleSafetyTest extends TestCase
             'permissions' => [$deletedPermission->name],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertUnprocessable()
+            ->assertJsonPath('code', 422)
+            ->assertJsonPath('errors.permissions', ['One or more selected permissions no longer exist.'])
             ->assertJsonPath('message', 'One or more selected permissions no longer exist.');
 
         $this->assertSame([$oldPermission->name], $this->rolePermissionNames($role));

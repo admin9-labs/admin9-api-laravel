@@ -24,9 +24,9 @@ class AuditedUrlCredentialsTest extends TestCase
         $url = 'https://user:password@example.test/page?id=1&token=credential&id=2#preview';
         $response = $this->postJson(ApiRouting::path('/admin/menus'), [
             'name' => 'External page', 'code' => 'external-page', 'path' => $url, 'type' => Menu::TYPE_DIRECTORY,
-        ], $headers)->assertOk()->assertJsonPath('data.menu.path', $url);
+        ], $headers)->assertOk()->assertJsonPath('data.path', $url);
 
-        $menu = Menu::query()->findOrFail($response->json('data.menu.id'));
+        $menu = Menu::query()->findOrFail($response->json('data.id'));
         $this->assertSame($url, $menu->path);
         $activity = Activity::query()->where('subject_type', $menu->getMorphClass())
             ->where('subject_id', $menu->id)->where('event', 'created')->sole();
