@@ -114,6 +114,7 @@
                     {
                         "name": "created_at[]",
                         "in": "query",
+                        "description": "Two inclusive UTC dates (Y-m-d). The start date must be on or before the end date.",
                         "schema": {
                             "type": [
                                 "array",
@@ -690,6 +691,9 @@
                     },
                     "413": {
                         "$ref": "#/components/responses/ApiContentTooLargeResponse"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ApiServiceUnavailableResponse"
                     }
                 }
             }
@@ -1975,6 +1979,8 @@
             },
             "post": {
                 "operationId": "admin.files.store",
+                "description": "Omit type. The server detects the file type from the upload and checks allowed_types[] when supplied.",
+                "summary": "Upload a file",
                 "tags": [
                     "File"
                 ],
@@ -2224,6 +2230,9 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/ApiConflictResponse"
                     },
                     "413": {
                         "$ref": "#/components/responses/ApiContentTooLargeResponse"
@@ -2546,6 +2555,7 @@
                     {
                         "name": "ip_address",
                         "in": "query",
+                        "description": "A valid IPv4 or IPv6 address.",
                         "schema": {
                             "type": [
                                 "string",
@@ -2566,6 +2576,7 @@
                     {
                         "name": "created_at[]",
                         "in": "query",
+                        "description": "Two inclusive UTC dates (Y-m-d). The start date must be on or before the end date.",
                         "schema": {
                             "type": [
                                 "array",
@@ -2971,6 +2982,8 @@
             },
             "patch": {
                 "operationId": "admin.members.update",
+                "description": "Do not submit password, password_confirmation, is_active or auth_version here.\nUse the password, status and session operations for those changes.",
+                "summary": "Update member profile fields",
                 "tags": [
                     "Member"
                 ],
@@ -5888,6 +5901,9 @@
                     "404": {
                         "$ref": "#/components/responses/ApiNotFoundResponse"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/ApiConflictResponse"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ApiValidationErrorResponse"
                     }
@@ -5895,7 +5911,8 @@
             },
             "patch": {
                 "operationId": "admin.users.update",
-                "summary": "Update the specified resource in storage",
+                "description": "Use the separate password reset operation. Supplying password here returns 422.",
+                "summary": "Update an administrator profile",
                 "tags": [
                     "User"
                 ],
@@ -5990,6 +6007,9 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/ApiConflictResponse"
                     },
                     "413": {
                         "$ref": "#/components/responses/ApiContentTooLargeResponse"
@@ -6190,6 +6210,9 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ApiValidationErrorResponse"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/ApiConflictResponse"
                     },
                     "413": {
                         "$ref": "#/components/responses/ApiContentTooLargeResponse"
@@ -7090,6 +7113,7 @@
                     },
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "code": {
@@ -7146,6 +7170,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "code": {
@@ -7180,6 +7205,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 64
                     },
                     "parent_id": {
@@ -7203,7 +7229,14 @@
                         "contentMediaType": "application/octet-stream",
                         "description": "Allowed formats: image (JPG, JPEG, PNG, WEBP, GIF; max 5 MiB); document (PDF, TXT, CSV; max 20 MiB); video (MP4; max 100 MiB); audio (MP3, WAV; max 20 MiB); other (ZIP; max 20 MiB). The filename extension, detected MIME type, and inspected structure must match."
                     },
-                    "allowed_types": {
+                    "directory_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 1
+                    },
+                    "allowed_types[]": {
                         "type": "array",
                         "description": "Send each allowed type as a separate multipart field named allowed_types[].",
                         "items": {
@@ -7219,13 +7252,6 @@
                         "minItems": 1,
                         "maxItems": 5,
                         "uniqueItems": true
-                    },
-                    "directory_id": {
-                        "type": [
-                            "integer",
-                            "null"
-                        ],
-                        "minimum": 1
                     }
                 },
                 "required": [
@@ -7326,6 +7352,7 @@
                     },
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "code": {
@@ -7396,6 +7423,7 @@
                     "name": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9_\\.-]*(\\.[a-z][a-z0-9_\\.-]*)+$",
+                        "minLength": 1,
                         "maxLength": 125
                     },
                     "display_name": {
@@ -7438,6 +7466,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "permission_ids": {
@@ -7461,6 +7490,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "key": {
@@ -7520,6 +7550,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 255
                     },
                     "email": {
@@ -7742,6 +7773,7 @@
                 "properties": {
                     "system_name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "copyright": {
@@ -7824,6 +7856,7 @@
                     },
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "code": {
@@ -7875,6 +7908,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "code": {
@@ -7965,6 +7999,7 @@
                     },
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "code": {
@@ -8031,6 +8066,7 @@
                     "name": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9_\\.-]*(\\.[a-z][a-z0-9_\\.-]*)+$",
+                        "minLength": 1,
                         "maxLength": 125
                     },
                     "display_name": {
@@ -8070,6 +8106,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "permission_ids": {
@@ -8090,6 +8127,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 100
                     },
                     "key": {
@@ -8145,6 +8183,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
+                        "minLength": 1,
                         "maxLength": 255
                     },
                     "email": {

@@ -4,7 +4,7 @@ Laravel 13 / PHP 8.3 backend for the Admin9 middle/back-office API.
 
 ## Local development
 
-For a fresh local installation, check that the environment points to a disposable development database. Setup runs migrations, links storage and builds assets. It initializes a missing `APP_KEY` with `setup:key` and skips an existing JWT secret with `jwt:secret --always-no`. For an existing installation, follow the [upgrade steps](#upgrading-from-v064-to-100-rc1).
+For a fresh local installation, check that the environment points to a disposable development database. Setup runs migrations, links storage and builds assets. It fills missing `APP_KEY` and `JWT_SECRET` values with `setup:key` and `setup:key --jwt`, preserving existing or externally supplied keys. For an existing installation, follow the [upgrade steps](#upgrading-from-v064-to-100-rc1).
 
 ```bash
 composer setup
@@ -77,7 +77,7 @@ The Scramble `default` configuration represents the ordinary API. Both documenta
 
 Member JWTs require a UUID `sid` matching an active session and the account's current `auth_version`. Protected requests and refresh reject missing, malformed, expired, revoked or foreign sessions with HTTP 401. Members with older tokens lacking `sid` must sign in again. Session refresh follows `JWT_REFRESH_IAT`. Logout revokes the current session and its successors. `DELETE /api/auth/sessions` invalidates all sessions for that member and records a security audit event. Administrator JWTs remain independent of member sessions.
 
-Member refresh supports a fixed 30-second recovery window from the first committed result. A retry returns the same replacement JWT, with `expires_in` calculated from its actual remaining lifetime. Retrying does not extend the recovery window, JWT expiry, or session expiry. Logout, password/admin invalidation, revoked/expired sessions, and successor rotation stop recovery. Admin refresh remains single-use. Cache revocation failures return retryable `503` responses; a prepared result survives for recovery within the window.
+Member refresh supports a fixed 30-second recovery window from the first committed result. A retry returns the same replacement JWT, with `expires_in` calculated from its actual remaining lifetime. Retrying does not extend the recovery window, JWT expiry, or session expiry. Logout, password/admin invalidation, revoked/expired sessions, and successor rotation stop recovery. Admin refresh remains single-use. Admin refresh and logout return 503 with `Retry-After` if revocation cannot be confirmed. If the write succeeded but confirmation failed, the original token is no longer valid and the administrator must sign in again. Cache revocation failures return retryable `503` responses; a prepared result survives for recovery within the window.
 
 If a revocation outage outlasts that window, an expired, incomplete result can be replaced only after verifying that its source JWT remains unrevoked and its account and session are still valid. Successfully consumed sources cannot restart their recovery window.
 

@@ -43,6 +43,12 @@ class MemberController extends Controller
         return MemberResource::make($member);
     }
 
+    /**
+     * Update member profile fields.
+     *
+     * Do not submit password, password_confirmation, is_active or auth_version here.
+     * Use the password, status and session operations for those changes.
+     */
     public function update(UpdateMemberRequest $request, Member $member): MemberResource
     {
         /** @var User $actor */

@@ -21,7 +21,7 @@ class StoreMenuRequest extends EfficientFormRequest
     {
         return [
             'parent_id' => ['nullable', 'integer'],
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'min:1', 'max:100'],
             'code' => ['required', 'string', 'max:100', Rule::unique(Menu::class, 'code')],
             'path' => ['nullable', 'string', 'max:255'],
             'component' => ['nullable', 'string', 'max:255'],

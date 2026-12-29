@@ -24,7 +24,7 @@ class UpdateDictionaryItemRequest extends EfficientFormRequest
 
         return [
             'dictionary_type_id' => ['sometimes', 'required', 'integer', Rule::exists(DictionaryType::class, 'id')],
-            'name' => ['sometimes', 'required', 'string', 'max:100'],
+            'name' => ['sometimes', 'required', 'string', 'min:1', 'max:100'],
             'code' => ['sometimes', 'required', 'string', 'max:100', 'regex:/^[a-z][a-z0-9_\.\-]*$/', Rule::unique(DictionaryItem::class, 'code')->where('dictionary_type_id', $dictionaryTypeId)->ignore($dictionaryItem)],
             'value' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],

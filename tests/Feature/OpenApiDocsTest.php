@@ -712,6 +712,46 @@ class OpenApiDocsTest extends TestCase
         $this->assertSame(255, $schemas['StoreUserRequest']['properties']['password']['maxLength']);
     }
 
+    public function test_state_conflicts_and_unconfirmed_revocation_have_explicit_http_contracts(): void
+    {
+        $document = $this->openApiDocument();
+        $operations = $this->operationsById($document);
+        foreach (['admin.files.update', 'admin.users.update', 'admin.users.destroy', 'admin.users.roles.update'] as $id) {
+            $responses = $operations[$id]['responses'];
+            $this->assertSame('#/components/responses/ApiConflictResponse', $responses[409]['$ref'] ?? null, $id);
+            $this->assertSame('#/components/responses/ApiValidationErrorResponse', $responses[422]['$ref'] ?? null, $id);
+        }
+
+        foreach (['admin.auth.logout', 'admin.auth.refresh'] as $id) {
+            $this->assertSame('#/components/responses/ApiServiceUnavailableResponse', $operations[$id]['responses'][503]['$ref'] ?? null);
+        }
+        $this->assertSame('integer', $document['components']['responses']['ApiServiceUnavailableResponse']['headers']['Retry-After']['schema']['type']);
+    }
+
+    public function test_nonempty_names_and_operation_specific_constraints_are_documented(): void
+    {
+        $document = $this->openApiDocument();
+        $operations = $this->operationsById($document);
+        foreach (['DictionaryItem', 'DictionaryType', 'FileDirectory', 'Menu', 'Permission', 'Role', 'SystemConfig', 'User'] as $name) {
+            $schema = $document['components']['schemas']["Store{$name}Request"];
+            $this->assertContains('name', $schema['required']);
+            $this->assertSame(1, $schema['properties']['name']['minLength'] ?? null, $name);
+        }
+        $this->assertSame(1, $document['components']['schemas']['UpdateBasicSystemSettingsRequest']['properties']['system_name']['minLength']);
+        foreach (['admin.login-logs.index', 'admin.activity-logs.index'] as $id) {
+            $date = collect($operations[$id]['parameters'])->firstWhere('name', 'created_at[]');
+            $this->assertStringContainsString('start date', $date['description']);
+            $this->assertStringContainsString('UTC', $date['description']);
+        }
+        $ip = collect($operations['admin.login-logs.index']['parameters'])->firstWhere('name', 'ip_address');
+        $this->assertStringContainsString('IPv4 or IPv6', $ip['description']);
+        foreach (['admin.users.update' => ['password'], 'admin.members.update' => ['password', 'password_confirmation', 'is_active', 'auth_version'], 'admin.files.store' => ['type']] as $id => $forbidden) {
+            foreach ($forbidden as $field) {
+                $this->assertStringContainsString($field, $operations[$id]['description'] ?? '', $id);
+            }
+        }
+    }
+
     public function test_refresh_lock_contention_has_a_generic_retryable_service_unavailable_contract(): void
     {
         foreach (['client' => ApiRouting::path('/auth/refresh'), 'admin' => ApiRouting::adminPath('/auth/refresh')] as $api => $path) {
@@ -1187,8 +1227,13 @@ class OpenApiDocsTest extends TestCase
         $requestSchema = $document['components']['schemas'][str($requestReference)->afterLast('/')->toString()];
         $this->assertSame(['file'], $requestSchema['required']);
         $this->assertArrayHasKey('directory_id', $requestSchema['properties']);
-        $this->assertStringContainsString('allowed_types[]', $requestSchema['properties']['allowed_types']['description']);
-        $this->assertTrue($requestSchema['properties']['allowed_types']['uniqueItems']);
+        $this->assertArrayNotHasKey('allowed_types', $requestSchema['properties']);
+        $allowed = $requestSchema['properties']['allowed_types[]'];
+        $this->assertSame('array', $allowed['type']);
+        $this->assertSame(1, $allowed['minItems']);
+        $this->assertSame(count(app(FileUploadPolicy::class)->types()), $allowed['maxItems']);
+        $this->assertSame(app(FileUploadPolicy::class)->types(), $allowed['items']['enum']);
+        $this->assertTrue($allowed['uniqueItems']);
         $this->assertSame('binary', $requestSchema['properties']['file']['format']);
         $this->assertArrayNotHasKey('type', $requestSchema['properties']);
         $this->assertSame(

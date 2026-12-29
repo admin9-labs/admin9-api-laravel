@@ -90,7 +90,10 @@ final class ApiErrorOpenApiContract
                     $responseCodes[] = Response::HTTP_UNPROCESSABLE_ENTITY;
                 }
 
-                if ($conflictingDeletion || $route->getName() === 'admin.roles.update') {
+                if ($conflictingDeletion || in_array($route->getName(), [
+                    'admin.roles.update', 'admin.files.update', 'admin.users.update',
+                    'admin.users.destroy', 'admin.users.roles.update',
+                ], true)) {
                     $responseCodes[] = Response::HTTP_CONFLICT;
                 }
 
@@ -106,7 +109,7 @@ final class ApiErrorOpenApiContract
                     $responseCodes[] = Response::HTTP_TOO_MANY_REQUESTS;
                 }
 
-                if (in_array($route->getName(), ['member.auth.refresh', 'admin.auth.refresh'], true)) {
+                if (in_array($route->getName(), ['member.auth.refresh', 'admin.auth.refresh', 'admin.auth.logout'], true)) {
                     $responseCodes[] = Response::HTTP_SERVICE_UNAVAILABLE;
                 }
 

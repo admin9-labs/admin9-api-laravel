@@ -16,7 +16,7 @@ class UpdateMenuRequest extends StoreMenuRequest
     {
         return [
             ...parent::rules(),
-            'name' => ['sometimes', 'required', 'string', 'max:100'],
+            'name' => ['sometimes', 'required', 'string', 'min:1', 'max:100'],
             'code' => ['sometimes', 'required', 'string', 'max:100', Rule::unique(Menu::class, 'code')->ignore($this->route('menu'))],
         ];
     }

@@ -22,7 +22,7 @@ class UpdateSystemConfigRequest extends SystemConfigRequest
         $systemConfig = $this->systemConfig();
 
         return [
-            'name' => ['sometimes', 'required', 'string', 'max:100'],
+            'name' => ['sometimes', 'required', 'string', 'min:1', 'max:100'],
             'key' => ['sometimes', 'required', 'string', 'max:150', 'regex:/^[a-z][a-z0-9_\.\-]*$/', Rule::unique(SystemConfig::class, 'key')->ignore($systemConfig)],
             'value' => $this->valueRules($systemConfig),
             'type' => ['sometimes', 'required', 'string', Rule::in(SystemConfig::allowedTypes())],

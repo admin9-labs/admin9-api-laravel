@@ -21,7 +21,7 @@ class StoreRoleRequest extends EfficientFormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:100', Rule::notIn(ReservedAdminRole::names()), Rule::unique(Role::class, 'name')->where('guard_name', 'admin')],
+            'name' => ['required', 'string', 'min:1', 'max:100', Rule::notIn(ReservedAdminRole::names()), Rule::unique(Role::class, 'name')->where('guard_name', 'admin')],
             'permission_ids' => ['sometimes', 'array', 'list'],
             'permission_ids.*' => ['bail', 'required', 'integer:strict', 'min:1', 'distinct'],
         ];

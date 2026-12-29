@@ -16,7 +16,7 @@ class UpdateDictionaryTypeRequest extends EfficientFormRequest
     public function rules(): array
     {
         return [
-            'name' => ['sometimes', 'required', 'string', 'max:100'],
+            'name' => ['sometimes', 'required', 'string', 'min:1', 'max:100'],
             'code' => ['sometimes', 'required', 'string', 'max:100', 'regex:/^[a-z][a-z0-9_\.\-]*$/', Rule::unique(DictionaryType::class, 'code')->ignore($this->route('dictionary_type'))],
             'description' => ['nullable', 'string', 'max:1000'],
             'sort' => ['sometimes', 'integer', 'min:0', 'max:4294967295'],

@@ -251,7 +251,8 @@ class AdminApiOpenApiContract
             }
 
             if (in_array($parameter->name, ['created_at', 'created_at[]'], true)) {
-                $parameter->setName('created_at[]')->required(false);
+                $parameter->setName('created_at[]')->required(false)
+                    ->description('Two inclusive UTC dates (Y-m-d). The start date must be on or before the end date.');
                 $parameter->setSchema(Schema::fromType(
                     (new ArrayType)
                         ->nullable(true)
@@ -259,6 +260,10 @@ class AdminApiOpenApiContract
                         ->setMax(2)
                         ->setItems((new StringType)->format('date'))
                 ));
+            }
+
+            if ($parameter->name === 'ip_address') {
+                $parameter->description('A valid IPv4 or IPv6 address.');
             }
 
             if (in_array($parameter->name, $idParameterNames, true)) {
@@ -540,7 +545,8 @@ class AdminApiOpenApiContract
                         ->setDescription($this->fileUploadPolicy->openApiDescription()),
                 )
                 ->addRequired(['file']);
-            $storeFileSchema->addProperty('allowed_types', (new ArrayType)
+            unset($storeFileSchema->properties['allowed_types']);
+            $storeFileSchema->addProperty('allowed_types[]', (new ArrayType)
                 ->setDescription('Send each allowed type as a separate multipart field named allowed_types[].')
                 ->setUniqueItems(true)->setMin(1)->setMax(count($this->fileUploadPolicy->types()))
                 ->setItems((new StringType)->enum($this->fileUploadPolicy->types())));

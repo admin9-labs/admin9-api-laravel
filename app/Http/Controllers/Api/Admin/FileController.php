@@ -39,6 +39,11 @@ class FileController extends Controller
         return new FileResourceCollection($files);
     }
 
+    /**
+     * Upload a file.
+     *
+     * Omit type. The server detects the file type from the upload and checks allowed_types[] when supplied.
+     */
     public function store(StoreFileRequest $request): FileResource
     {
         /** @var User $actor */

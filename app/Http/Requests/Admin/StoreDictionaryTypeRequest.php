@@ -16,7 +16,7 @@ class StoreDictionaryTypeRequest extends EfficientFormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'min:1', 'max:100'],
             'code' => ['required', 'string', 'max:100', 'regex:/^[a-z][a-z0-9_\.\-]*$/', Rule::unique(DictionaryType::class, 'code')],
             'description' => ['nullable', 'string', 'max:1000'],
             'sort' => ['sometimes', 'integer', 'min:0', 'max:4294967295'],

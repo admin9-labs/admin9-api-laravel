@@ -16,7 +16,7 @@ class StorePermissionRequest extends EfficientFormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:125', 'regex:/^[a-z][a-z0-9_\.-]*(\.[a-z][a-z0-9_\.-]*)+$/', Rule::unique(Permission::class, 'name')->where('guard_name', 'admin')],
+            'name' => ['required', 'string', 'min:1', 'max:125', 'regex:/^[a-z][a-z0-9_\.-]*(\.[a-z][a-z0-9_\.-]*)+$/', Rule::unique(Permission::class, 'name')->where('guard_name', 'admin')],
             'display_name' => ['nullable', 'string', 'max:125'],
             'group' => ['nullable', 'string', 'max:125'],
             'description' => ['nullable', 'string', 'max:1000'],

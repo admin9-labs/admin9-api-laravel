@@ -17,7 +17,7 @@ class UpdateRoleRequest extends StoreRoleRequest
     {
         return [
             ...parent::rules(),
-            'name' => ['sometimes', 'required', 'string', 'max:100', Rule::notIn(ReservedAdminRole::names()), Rule::unique(Role::class, 'name')->where('guard_name', 'admin')->ignore($this->route('role'))],
+            'name' => ['sometimes', 'required', 'string', 'min:1', 'max:100', Rule::notIn(ReservedAdminRole::names()), Rule::unique(Role::class, 'name')->where('guard_name', 'admin')->ignore($this->route('role'))],
         ];
     }
 }
