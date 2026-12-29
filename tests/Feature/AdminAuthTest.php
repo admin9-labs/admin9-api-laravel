@@ -28,7 +28,7 @@ class AdminAuthTest extends TestCase
         $composer = json_decode((string) file_get_contents(getcwd().'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
         $setup = $composer['scripts']['setup'];
 
-        $jwtSecretIndex = array_search('@php artisan jwt:secret --always-no', $setup, true);
+        $jwtSecretIndex = array_search('@php artisan setup:key --jwt --no-interaction', $setup, true);
         $keyGenerateIndex = array_search('@php artisan setup:key --no-interaction', $setup, true);
         $migrateIndex = array_search('@php artisan migrate --force', $setup, true);
 
@@ -145,8 +145,9 @@ class AdminAuthTest extends TestCase
 
             $this->app->useEnvironmentPath($temporaryEnvironmentPath);
             $this->app->loadEnvironmentFrom('.env');
+            config(['jwt.secret' => null]);
 
-            $this->artisan('jwt:secret', ['--always-no' => true])->assertSuccessful();
+            $this->artisan('setup:key', ['--jwt' => true])->assertSuccessful();
 
             $generatedEnvironment = Dotenv::parse(File::get($temporaryEnvironmentFile));
             $generatedSecret = $generatedEnvironment['JWT_SECRET'] ?? null;
@@ -156,7 +157,7 @@ class AdminAuthTest extends TestCase
 
             $generatedSecretHash = hash('sha256', $generatedSecret);
 
-            $this->artisan('jwt:secret', ['--always-no' => true])->assertSuccessful();
+            $this->artisan('setup:key', ['--jwt' => true])->assertSuccessful();
 
             $preservedEnvironment = Dotenv::parse(File::get($temporaryEnvironmentFile));
             $preservedSecret = $preservedEnvironment['JWT_SECRET'] ?? null;
@@ -171,6 +172,49 @@ class AdminAuthTest extends TestCase
         }
 
         $this->assertDirectoryDoesNotExist($temporaryEnvironmentPath);
+    }
+
+    #[DataProvider('missingJwtSecrets')]
+    public function test_setup_initializes_an_empty_or_commented_jwt_secret_without_rotating_existing_secrets(string $contents): void
+    {
+        $this->withSetupEnvironment($contents, null, function (string $path) use ($contents): void {
+            config(['jwt.secret' => 'external-secret']);
+            $this->artisan('setup:key', ['--jwt' => true])->assertSuccessful();
+            $this->assertSame($contents, File::get($path));
+
+            config(['jwt.secret' => null]);
+            $this->artisan('setup:key', ['--jwt' => true])->assertSuccessful();
+            $initialized = File::get($path);
+            $variables = Dotenv::parse($initialized);
+            $this->assertSame(64, Str::length($variables['JWT_SECRET']));
+            $this->assertSame('HS512', $variables['JWT_ALGO']);
+            $this->assertArrayNotHasKey('APP_KEY', $variables);
+
+            $this->artisan('setup:key', ['--jwt' => true])->assertSuccessful();
+            $this->assertSame($initialized, File::get($path));
+        });
+    }
+
+    public static function missingJwtSecrets(): array
+    {
+        return [
+            'missing' => ["JWT_ALGO=HS512\n"],
+            'empty' => ["JWT_ALGO=HS512\nJWT_SECRET=\n"],
+            'quoted empty' => ["JWT_ALGO=HS512\nJWT_SECRET=\"\"\n"],
+            'quoted spaces' => ["JWT_ALGO=HS512\nJWT_SECRET=\"   \"\n"],
+            'inline comment' => ["JWT_ALGO=HS512\r\nJWT_SECRET= # local only\r\n"],
+            'commented assignment' => ["JWT_ALGO=HS512\n# JWT_SECRET=placeholder\n"],
+        ];
+    }
+
+    public function test_setup_refuses_to_overwrite_a_shadowed_jwt_secret(): void
+    {
+        $contents = "JWT_SECRET=existing\nJWT_SECRET=\n";
+        $this->withSetupEnvironment($contents, null, function (string $path) use ($contents): void {
+            config(['jwt.secret' => null]);
+            $this->artisan('setup:key', ['--jwt' => true])->expectsOutputToContain('JWT_SECRET')->assertFailed();
+            $this->assertSame($contents, File::get($path));
+        });
     }
 
     public function test_admin_can_login_view_refresh_and_logout(): void

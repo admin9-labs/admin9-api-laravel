@@ -48,7 +48,7 @@
             "composer install",
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
             "@php artisan setup:key --no-interaction",
-            "@php artisan jwt:secret --always-no",
+            "@php artisan setup:key --jwt --no-interaction",
             "@php -r \"file_exists('database/database.sqlite') || touch('database/database.sqlite');\"",
             "@php artisan migrate --force",
             "@php artisan storage:link --force",
