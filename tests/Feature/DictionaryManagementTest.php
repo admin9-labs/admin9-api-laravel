@@ -224,7 +224,10 @@ class DictionaryManagementTest extends TestCase
             $this->patchJson(ApiRouting::adminPath('/dictionary-items/').$id, ['meta' => $meta], $headers)
                 ->assertOk()->assertJsonPath('data.meta', $meta);
 
-            $this->assertSame($meta, DictionaryItem::query()->findOrFail($id)->meta);
+            $this->assertSame(
+                json_encode($meta, JSON_THROW_ON_ERROR),
+                json_encode(DictionaryItem::query()->findOrFail($id)->meta, JSON_THROW_ON_ERROR),
+            );
         }
 
         foreach (['invalid', 12, true] as $meta) {

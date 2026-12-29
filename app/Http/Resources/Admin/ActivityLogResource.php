@@ -29,7 +29,7 @@ class ActivityLogResource extends Resource
                     continue;
                 }
                 if ($changeSet === 'old' && is_string($meta)) {
-                    $meta = json_decode($meta, true);
+                    $meta = json_decode($meta);
                 }
                 $properties[$changeSet]['meta'] = DictionaryItem::readableMeta($meta, DictionaryItem::MAX_META_DEPTH);
             }

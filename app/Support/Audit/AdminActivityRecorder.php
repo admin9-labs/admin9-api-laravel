@@ -15,16 +15,16 @@ class AdminActivityRecorder
     /** @return array<array-key, mixed> */
     public static function properties(ActivityContract $activity): array
     {
-        $properties = $activity->properties?->toArray() ?? [];
+        if ($activity->subject_type !== DictionaryItem::class) {
+            return $activity->properties?->toArray() ?? [];
+        }
 
-        // A 510-level legacy meta plus its change set and properties fits the encoder,
-        // but the collection cast needs one extra level to decode that snapshot.
-        if ($properties === [] && $activity->subject_type === DictionaryItem::class) {
-            $raw = $activity->getAttributes()['properties'] ?? null;
-            if (is_string($raw)) {
-                $decoded = json_decode($raw, true, 513);
-
-                return is_array($decoded) ? $decoded : [];
+        // Keep nested JSON objects intact. Legacy snapshots can occupy all 512 encoding levels.
+        $raw = $activity->getAttributes()['properties'] ?? null;
+        $properties = is_string($raw) ? (array) json_decode($raw, false, 513) : [];
+        foreach (['attributes', 'old'] as $changeSet) {
+            if (isset($properties[$changeSet])) {
+                $properties[$changeSet] = (array) $properties[$changeSet];
             }
         }
 

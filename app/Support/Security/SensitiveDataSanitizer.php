@@ -3,6 +3,7 @@
 namespace App\Support\Security;
 
 use Illuminate\Support\Uri;
+use stdClass;
 use Throwable;
 
 class SensitiveDataSanitizer
@@ -40,6 +41,7 @@ class SensitiveDataSanitizer
 
             $sanitized[$key] = match (true) {
                 is_array($value) => self::removeSensitiveKeys($value),
+                $value instanceof stdClass => (object) self::removeSensitiveKeys((array) $value),
                 is_string($value) => self::sanitizeUrl($value),
                 default => $value,
             };

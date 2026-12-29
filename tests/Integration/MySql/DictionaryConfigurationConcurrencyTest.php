@@ -9,6 +9,7 @@ use App\Support\ApiRouting;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\Process\Process;
@@ -48,22 +49,25 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
         $this->assertSame(1, Activity::query()->forSubject($item)->count());
     }
 
-    public function test_repairing_legacy_metadata_that_only_fits_the_item_column_keeps_a_sanitized_audit(): void
+    #[TestWith(['label'])]
+    #[TestWith(['1'])]
+    public function test_repairing_legacy_metadata_that_only_fits_the_item_column_keeps_a_sanitized_audit(string $key): void
     {
         $this->withToken($this->managerTokenFor(['system.dictionary.update', 'system.activity-log.view']));
         $item = DictionaryItem::factory()->create();
-        $raw = str_repeat('[', 99).'{"label":"legacy","token":"hidden"}'.str_repeat(']', 99);
+        $raw = str_repeat('[', 99).'{"'.$key.'":"legacy","token":"hidden"}'.str_repeat(']', 99);
         DB::table('dictionary_items')->where('id', $item->id)->update(['meta' => $raw]);
 
         $this->patchJson(route('admin.dictionary-items.update', $item), ['meta' => ['fixed' => true]])->assertOk();
 
-        $this->assertSame(['fixed' => true], $item->fresh()->meta);
+        $this->assertSame('{"fixed":true}', json_encode($item->fresh()->meta, JSON_THROW_ON_ERROR));
         $audit = Activity::query()->forSubject($item)->where('event', 'updated')->sole();
         $this->assertSame(['fixed' => true], $audit->properties['attributes']['meta']);
-        $sanitized = str_repeat('[', 99).'{"label":"legacy"}'.str_repeat(']', 99);
+        $sanitized = str_repeat('[', 99).'{"'.$key.'":"legacy"}'.str_repeat(']', 99);
         $this->assertSame($sanitized, $audit->properties['old']['meta']);
-        $this->getJson(ApiRouting::adminPath('/activity-logs'))->assertOk()->assertDontSee('hidden')
-            ->assertJsonPath('data.0.properties.old.meta', json_decode($sanitized, true, flags: JSON_THROW_ON_ERROR));
+        $response = $this->getJson(ApiRouting::adminPath('/activity-logs'))->assertOk()->assertDontSee('hidden');
+        $old = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR)->data[0]->properties->old->meta;
+        $this->assertSame($sanitized, json_encode($old, JSON_THROW_ON_ERROR));
     }
 
     public function test_dictionary_type_deletion_serializes_with_item_creation(): void
