@@ -4,6 +4,7 @@ namespace Tests\Integration\MySql;
 
 use App\Models\Member;
 use App\Models\MemberAuthSession;
+use App\Models\User;
 use App\Support\ApiRouting;
 use Illuminate\Support\Facades\Cache;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -26,6 +27,19 @@ class MemberSessionConcurrencyTest extends TestCase
         config(['cache.default' => 'database', 'cache.prefix' => 'member-session-concurrency-test-']);
         Cache::forgetDriver('database');
         $this->app->forgetInstance('cache.store');
+    }
+
+    public function test_locked_login_rechecks_preserve_database_email_comparison_for_both_guards(): void
+    {
+        $email = 'Mixed.Case@example.test';
+        $admin = User::factory()->create(['email' => $email]);
+        $member = Member::factory()->create(['email' => $email]);
+
+        $this->postJson(route('admin.auth.login'), ['email' => strtolower($email), 'password' => 'password'])
+            ->assertOk()->assertJsonPath('data.user.id', $admin->id);
+        $this->postJson(route('member.auth.login'), ['account' => strtolower($email), 'password' => 'password'])
+            ->assertOk()->assertJsonPath('data.member.id', $member->id);
+        $this->assertDatabaseCount('member_auth_sessions', 1);
     }
 
     #[DataProvider('invalidationProvider')]

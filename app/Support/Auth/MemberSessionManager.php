@@ -8,6 +8,7 @@ use App\Support\Audit\SecurityActivityRecorder;
 use Closure;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -17,15 +18,19 @@ final class MemberSessionManager
 {
     public function __construct(private SecurityActivityRecorder $activityRecorder) {}
 
-    /** @param array<string, mixed> $credentials
+    /**
+     * @param  array{password: string, email?: string, mobile?: string}  $credentials
      * @return array{token: string, member: Member}|null
      */
     public function login(Member $member, array $credentials): ?array
     {
         return DB::transaction(function () use ($member, $credentials): ?array {
-            $member = Member::query()->lockForUpdate()->findOrFail($member->getKey());
+            $member = Member::query()
+                ->where(Arr::only($credentials, ['email', 'mobile']))
+                ->lockForUpdate()
+                ->find($member->getKey());
             $guard = Auth::guard('member');
-            if (! $member->is_active || ! $guard->getProvider()->validateCredentials($member, $credentials)) {
+            if ($member === null || ! $member->is_active || ! $guard->getProvider()->validateCredentials($member, $credentials)) {
                 return null;
             }
             $session = MemberAuthSession::query()->forceCreate([

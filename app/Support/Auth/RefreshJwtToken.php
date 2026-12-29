@@ -21,6 +21,7 @@ final class RefreshJwtToken
         private AuthManager $auth,
         private JWT $jwt,
         private MemberTokenRefreshManager $memberRefreshes,
+        private JwtRevocation $revocations,
     ) {}
 
     /**
@@ -84,7 +85,10 @@ final class RefreshJwtToken
                         return $this->memberRefreshes->handle($subject, $payload, $token);
                     }
 
-                    return $manager->customClaims($claims)->refresh($token, resetClaims: true)->get();
+                    return $this->revocations->confirm(
+                        $payload,
+                        fn (): string => $manager->customClaims($claims)->refresh($token, resetClaims: true)->get(),
+                    );
                 });
 
             $guard->setUser($subject);

@@ -7,16 +7,17 @@ use App\Models\MemberAuthSession;
 use App\Models\MemberTokenRefresh;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Support\Facades\DB;
-use PHPOpenSourceSaver\JWTAuth\Exceptions\JWTException;
 use PHPOpenSourceSaver\JWTAuth\JWT;
 use PHPOpenSourceSaver\JWTAuth\Payload;
 use PHPOpenSourceSaver\JWTAuth\Token;
-use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
-use Throwable;
 
 final class MemberTokenRefreshManager
 {
-    public function __construct(private JWT $jwt, private MemberSessionManager $sessions) {}
+    public function __construct(
+        private JWT $jwt,
+        private MemberSessionManager $sessions,
+        private JwtRevocation $revocations,
+    ) {}
 
     public function handle(Member $member, Payload $source, Token $sourceToken): string
     {
@@ -61,17 +62,7 @@ final class MemberTokenRefreshManager
             ]);
         });
 
-        try {
-            $this->jwt->manager()->invalidate($sourceToken);
-            $revoked = $this->jwt->manager()->getBlacklist()->has($source);
-        } catch (JWTException $exception) {
-            throw $exception;
-        } catch (Throwable $exception) {
-            throw new ServiceUnavailableHttpException(1, 'Token revocation is unavailable. Please retry.', $exception);
-        }
-        if (! $revoked) {
-            throw new ServiceUnavailableHttpException(1, 'Token revocation is unavailable. Please retry.');
-        }
+        $this->revocations->confirm($source, fn (): bool => $this->jwt->manager()->invalidate($sourceToken));
         DB::transaction(function () use ($record): void {
             $current = MemberTokenRefresh::query()->lockForUpdate()->findOrFail($record->id);
             if ($current->blacklisted_at === null) {
