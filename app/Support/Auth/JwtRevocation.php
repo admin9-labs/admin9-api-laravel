@@ -4,10 +4,8 @@ namespace App\Support\Auth;
 
 use Closure;
 use PHPOpenSourceSaver\JWTAuth\Blacklist;
-use PHPOpenSourceSaver\JWTAuth\Exceptions\JWTException;
 use PHPOpenSourceSaver\JWTAuth\Payload;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
-use Throwable;
 
 final class JwtRevocation
 {
@@ -23,17 +21,11 @@ final class JwtRevocation
      */
     public function confirm(Payload $source, Closure $operation): mixed
     {
-        try {
-            $result = $operation();
-            if ($this->blacklist->has($source)) {
-                return $result;
-            }
-        } catch (JWTException $exception) {
-            throw $exception;
-        } catch (Throwable $exception) {
-            throw new ServiceUnavailableHttpException(1, 'Token revocation is unavailable. Please retry.', $exception);
+        $result = $operation();
+        if (! $this->blacklist->has($source)) {
+            throw new ServiceUnavailableHttpException(1, 'Token revocation is unavailable. Please retry.');
         }
 
-        throw new ServiceUnavailableHttpException(1, 'Token revocation is unavailable. Please retry.');
+        return $result;
     }
 }
