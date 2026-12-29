@@ -51,16 +51,25 @@ class FileUploadPolicy
     ];
 
     /**
+     * @param  list<string>|null  $allowedTypes
      * @return array{type: string, mime_type: string, extension: string, size: int, width: ?int, height: ?int}
      */
-    public function inspect(UploadedFile $file): array
+    public function inspect(UploadedFile $file, ?array $allowedTypes = null): array
     {
+        if (! $file->isValid()) {
+            $this->reject('The file failed to upload.');
+        }
+
         $extension = strtolower($file->getClientOriginalExtension());
         $mimeType = strtolower((string) $file->getMimeType());
         $definition = $this->definitionForExtension($extension);
 
         if ($definition === null || ! in_array($mimeType, $definition['mime_types'], true)) {
             $this->reject('The file extension must match an allowed detected MIME type.');
+        }
+
+        if ($allowedTypes !== null && ! in_array($definition['type'], $allowedTypes, true)) {
+            $this->reject('The file type is not allowed for this field.');
         }
 
         $size = (int) $file->getSize();

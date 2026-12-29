@@ -90,22 +90,33 @@ class ResourceSerializationTest extends TestCase
         $this->assertTrue($resource['is_active']);
     }
 
-    public function test_menu_resource_includes_canonical_permission_collections(): void
+    public function test_menu_resource_returns_only_ordered_permission_summaries(): void
     {
         $permission = Permission::query()->create([
             'name' => 'resource.menu.view',
             'guard_name' => 'admin',
+            'sort' => 10,
+        ]);
+        $inactive = Permission::query()->create([
+            'name' => 'resource.menu.write',
+            'guard_name' => 'admin',
+            'display_name' => '菜单编辑',
+            'is_active' => false,
         ]);
         $menu = Menu::factory()->create(['code' => 'resource.compat.menu']);
-        $menu->permissions()->sync([$permission->id]);
-        $menu->load('permissions');
+        $menu->permissions()->sync([$permission->id, $inactive->id]);
+        $menu->load(['permissions', 'children']);
 
         $resource = MenuResource::make($menu)->resolve(Request::create('/resource-serialization-test'));
 
         $this->assertSame('resource.compat.menu', $resource['code']);
-        $this->assertSame([$permission->id], $resource['permission_ids']);
-        $this->assertSame(['resource.menu.view'], $resource['permission_names']);
-        $this->assertSame('resource.menu.view', $resource['permissions']->resolve()[0]['name']);
+        $this->assertArrayNotHasKey('permission_ids', $resource);
+        $this->assertArrayNotHasKey('permission_names', $resource);
+        $this->assertArrayNotHasKey('children', $resource);
+        $this->assertSame([
+            ['id' => $inactive->id, 'name' => 'resource.menu.write', 'display_name' => '菜单编辑', 'is_active' => false],
+            ['id' => $permission->id, 'name' => 'resource.menu.view', 'display_name' => null, 'is_active' => true],
+        ], $resource['permissions']);
         $this->assertArrayHasKey('created_at', $resource);
         $this->assertArrayHasKey('updated_at', $resource);
     }

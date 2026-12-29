@@ -188,14 +188,14 @@ class MemberRefreshRecoveryTest extends TestCase
         return [['identity'], ['guard'], ['version'], ['session'], ['provider']];
     }
 
-    public function test_legacy_refresh_retries_adopt_only_one_session(): void
+    public function test_refresh_retries_without_sid_never_create_a_session_or_recovery_record(): void
     {
         $member = Member::factory()->create();
-        $legacy = Auth::guard('member')->login($member);
-        $first = $this->refreshToken($legacy)->assertOk()->json('data.access_token');
-        $this->refreshToken($legacy)->assertOk()->assertJsonPath('data.access_token', $first);
-        $this->assertSame(1, MemberAuthSession::query()->count());
-        $this->assertSame(1, MemberTokenRefresh::query()->count());
+        $token = Auth::guard('member')->login($member);
+        $this->refreshToken($token)->assertUnauthorized();
+        $this->refreshToken($token)->assertUnauthorized();
+        $this->assertDatabaseCount(MemberAuthSession::class, 0);
+        $this->assertDatabaseCount(MemberTokenRefresh::class, 0);
     }
 
     public function test_expired_successors_are_not_returned_even_within_the_recovery_window(): void
@@ -264,15 +264,36 @@ class MemberRefreshRecoveryTest extends TestCase
         $this->assertSame(1, MemberTokenRefresh::query()->count());
     }
 
-    public function test_legacy_logout_revokes_a_session_adopted_before_blacklist_failure(): void
+    public function test_logout_revokes_the_session_even_after_a_refresh_blacklist_failure(): void
     {
         $this->failNextRevocationWrite();
-        $source = Auth::guard('member')->login(Member::factory()->create());
+        [, $source] = $this->login();
         $this->refreshToken($source)->assertServiceUnavailable();
         $session = MemberAuthSession::query()->sole();
         $this->postJson(ApiRouting::path('/auth/logout'), headers: $this->headers($source))->assertOk();
         $this->assertNotNull($session->refresh()->revoked_at);
         $this->refreshToken($source)->assertUnauthorized();
+    }
+
+    public function test_a_matching_jti_cannot_recover_or_revoke_a_session_without_sid(): void
+    {
+        $this->failNextRevocationWrite();
+        [, $source] = $this->login();
+        $this->refreshToken($source)->assertServiceUnavailable();
+        $record = MemberTokenRefresh::query()->sole();
+        $jwt = app(JWT::class);
+        $claims = $jwt->manager()->decode(new Token($source))->toArray();
+        unset($claims['sid']);
+        $withoutSession = $jwt->manager()->encode($jwt->factory()->customClaims($claims)->make(true))->get();
+        $payload = $jwt->manager()->decode(new Token($withoutSession));
+        $this->assertSame($claims['jti'], $payload->get('jti'));
+        $this->assertArrayNotHasKey('sid', $payload->toArray());
+
+        $this->postJson(ApiRouting::path('/auth/logout'), headers: $this->headers($withoutSession))->assertUnauthorized();
+        $this->refreshToken($withoutSession)->assertUnauthorized();
+        $this->assertNull(MemberAuthSession::query()->sole()->revoked_at);
+        $this->assertNull($record->refresh()->blacklisted_at);
+        $this->refreshToken($source)->assertOk()->assertJsonPath('data.access_token', $record->token);
     }
 
     private function failNextRevocationWrite(bool $throws = true): void

@@ -28,15 +28,18 @@ class StoreFile
         private FileUploadPolicy $uploadPolicy,
     ) {}
 
-    public function handle(UploadedFile $file, User $actor, ?FileDirectory $fileDirectory = null): File
+    /**
+     * @param  list<string>|null  $allowedTypes
+     */
+    public function handle(UploadedFile $file, User $actor, ?int $directoryId = null, ?array $allowedTypes = null): File
     {
-        $metadata = $this->uploadPolicy->inspect($file);
+        $metadata = $this->uploadPolicy->inspect($file, $allowedTypes);
         $directory = 'files/'.now()->format('Y/m');
         $filename = Str::uuid().'.'.$metadata['extension'];
         $path = $directory.'/'.$filename;
         $disk = self::DISK;
         $filesystem = $this->filesystems->disk($disk);
-        $fileRecord = $this->createPendingFile($file, $actor, $disk, $path, $metadata, $fileDirectory);
+        $fileRecord = $this->createPendingFile($file, $actor, $disk, $path, $metadata, $directoryId);
         $fileWasStored = false;
 
         try {
@@ -92,10 +95,10 @@ class StoreFile
         string $path,
         /** @var array{type: string, mime_type: string, extension: string, size: int, width: ?int, height: ?int} $metadata */
         array $metadata,
-        ?FileDirectory $fileDirectory,
+        ?int $directoryId,
     ): File {
-        return DB::transaction(function () use ($actor, $disk, $file, $metadata, $path, $fileDirectory): File {
-            if ($fileDirectory !== null && ! FileDirectory::query()->lockForUpdate()->find($fileDirectory->getKey())) {
+        return DB::transaction(function () use ($actor, $disk, $file, $metadata, $path, $directoryId): File {
+            if ($directoryId !== null && ! FileDirectory::query()->lockForUpdate()->find($directoryId)) {
                 throw ValidationException::withMessages([
                     'directory_id' => ['The selected file directory no longer exists.'],
                 ]);
@@ -112,7 +115,7 @@ class StoreFile
                 'width' => $metadata['width'],
                 'height' => $metadata['height'],
                 'status' => File::STATUS_PENDING,
-                'directory_id' => $fileDirectory?->getKey(),
+                'directory_id' => $directoryId,
                 'created_by' => $actor->getKey(),
             ])->save();
 

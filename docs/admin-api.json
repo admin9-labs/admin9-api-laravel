@@ -1806,173 +1806,6 @@
                 }
             }
         },
-        "/api/admin/files/by-url": {
-            "put": {
-                "operationId": "admin.files.by-url.update",
-                "tags": [
-                    "File"
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/UpdateFileByUrlRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object"
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    }
-                }
-            },
-            "delete": {
-                "operationId": "admin.files.by-url.destroy",
-                "tags": [
-                    "File"
-                ],
-                "parameters": [
-                    {
-                        "name": "url",
-                        "in": "query",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "maxLength": 2048
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object"
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "503": {
-                        "$ref": "#/components/responses/ApiFileDeleteFailedResponse"
-                    }
-                }
-            }
-        },
         "/api/admin/files": {
             "get": {
                 "operationId": "admin.files.index",
@@ -2210,9 +2043,6 @@
                     },
                     "403": {
                         "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
                     },
                     "422": {
                         "$ref": "#/components/responses/ApiValidationErrorResponse"
@@ -3516,7 +3346,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "`MenuResourceCollection`",
+                        "description": "`ResourceCollection`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3536,7 +3366,7 @@
                                         "data": {
                                             "type": "array",
                                             "items": {
-                                                "$ref": "#/components/schemas/MenuResource"
+                                                "$ref": "#/components/schemas/NavigationMenuResource"
                                             }
                                         },
                                         "request_id": {
@@ -3680,17 +3510,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "allOf": [
-                                                {
-                                                    "$ref": "#/components/schemas/MenuResource"
-                                                },
-                                                {
-                                                    "type": "object",
-                                                    "required": [
-                                                        "children"
-                                                    ]
-                                                }
-                                            ]
+                                            "$ref": "#/components/schemas/MenuResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -3773,17 +3593,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "allOf": [
-                                                {
-                                                    "$ref": "#/components/schemas/MenuResource"
-                                                },
-                                                {
-                                                    "type": "object",
-                                                    "required": [
-                                                        "children"
-                                                    ]
-                                                }
-                                            ]
+                                            "$ref": "#/components/schemas/MenuResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -3951,17 +3761,7 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "allOf": [
-                                                {
-                                                    "$ref": "#/components/schemas/MenuResource"
-                                                },
-                                                {
-                                                    "type": "object",
-                                                    "required": [
-                                                        "children"
-                                                    ]
-                                                }
-                                            ]
+                                            "$ref": "#/components/schemas/MenuResource"
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -4526,7 +4326,17 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "$ref": "#/components/schemas/RoleResource"
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/RoleResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "permissions"
+                                                    ]
+                                                }
+                                            ]
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -4787,105 +4597,17 @@
                                             "type": "string"
                                         },
                                         "data": {
-                                            "$ref": "#/components/schemas/RoleResource"
-                                        },
-                                        "request_id": {
-                                            "type": "string",
-                                            "description": "UUID7 for request tracing"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "code",
-                                        "message",
-                                        "data",
-                                        "request_id"
-                                    ]
-                                }
-                            }
-                        },
-                        "headers": {
-                            "X-Request-Id": {
-                                "description": "Request correlation identifier. Matches the response body request_id.",
-                                "schema": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ApiServerErrorResponse"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/ApiUnauthorizedResponse"
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/ApiForbiddenResponse"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/ApiNotFoundResponse"
-                    },
-                    "422": {
-                        "$ref": "#/components/responses/ApiValidationErrorResponse"
-                    },
-                    "409": {
-                        "$ref": "#/components/responses/ApiConflictResponse"
-                    },
-                    "413": {
-                        "$ref": "#/components/responses/ApiContentTooLargeResponse"
-                    }
-                }
-            }
-        },
-        "/api/admin/roles/{role}/permissions": {
-            "put": {
-                "operationId": "admin.roles.permissions.update",
-                "tags": [
-                    "Role"
-                ],
-                "parameters": [
-                    {
-                        "name": "role",
-                        "in": "path",
-                        "required": true,
-                        "description": "The role ID",
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/SyncRolePermissionsRequest"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "`RoleResource`",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "description": "Whether the request was successful"
-                                        },
-                                        "code": {
-                                            "type": "integer",
-                                            "description": "Business status code, 0 = success"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "$ref": "#/components/schemas/RoleResource"
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/RoleResource"
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "permissions"
+                                                    ]
+                                                }
+                                            ]
                                         },
                                         "request_id": {
                                             "type": "string",
@@ -6981,7 +6703,10 @@
                         "readOnly": true
                     },
                     "name": {
-                        "type": "string"
+                        "type": [
+                            "string",
+                            "null"
+                        ]
                     },
                     "email": {
                         "type": [
@@ -7079,23 +6804,34 @@
                     "type": {
                         "type": "string"
                     },
-                    "permission_ids": {
-                        "type": "array",
-                        "items": {
-                            "type": "integer",
-                            "format": "int64"
-                        }
-                    },
-                    "permission_names": {
-                        "type": "array",
-                        "items": {
-                            "type": "string"
-                        }
-                    },
                     "permissions": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/components/schemas/PermissionResource"
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "integer",
+                                    "format": "int64"
+                                },
+                                "name": {
+                                    "type": "string"
+                                },
+                                "display_name": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "is_active": {
+                                    "type": "boolean"
+                                }
+                            },
+                            "required": [
+                                "id",
+                                "name",
+                                "display_name",
+                                "is_active"
+                            ]
                         }
                     },
                     "sort": {
@@ -7106,12 +6842,6 @@
                     },
                     "is_active": {
                         "type": "boolean"
-                    },
-                    "children": {
-                        "type": "array",
-                        "items": {
-                            "$ref": "#/components/schemas/MenuResource"
-                        }
                     },
                     "created_at": {
                         "type": [
@@ -7135,8 +6865,6 @@
                     "component",
                     "icon",
                     "type",
-                    "permission_ids",
-                    "permission_names",
                     "permissions",
                     "sort",
                     "is_visible",
@@ -7145,6 +6873,60 @@
                     "updated_at"
                 ],
                 "title": "MenuResource"
+            },
+            "NavigationMenuResource": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "format": "int64",
+                        "readOnly": true
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "component": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "icon": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "children": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/NavigationMenuResource"
+                        }
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "code",
+                    "type",
+                    "path",
+                    "component",
+                    "icon",
+                    "children"
+                ],
+                "title": "NavigationMenuResource"
             },
             "PermissionResource": {
                 "type": "object",
@@ -7434,13 +7216,15 @@
                             ]
                         },
                         "minItems": 1,
-                        "maxItems": 5
+                        "maxItems": 5,
+                        "uniqueItems": true
                     },
                     "directory_id": {
                         "type": [
                             "integer",
                             "null"
-                        ]
+                        ],
+                        "minimum": 1
                     }
                 },
                 "required": [
@@ -7579,11 +7363,12 @@
                     },
                     "permission_ids": {
                         "type": "array",
-                        "description": "Distinct permission IDs. Duplicate IDs are rejected.",
                         "items": {
                             "type": "integer",
-                            "format": "int64"
-                        }
+                            "format": "int64",
+                            "minimum": 1
+                        },
+                        "uniqueItems": true
                     },
                     "sort": {
                         "type": "integer",
@@ -7601,6 +7386,7 @@
                     "name",
                     "code"
                 ],
+                "additionalProperties": false,
                 "title": "StoreMenuRequest"
             },
             "StorePermissionRequest": {
@@ -7653,16 +7439,20 @@
                         "type": "string",
                         "maxLength": 100
                     },
-                    "permissions": {
+                    "permission_ids": {
                         "type": "array",
                         "items": {
-                            "type": "string"
-                        }
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 1
+                        },
+                        "uniqueItems": true
                     }
                 },
                 "required": [
                     "name"
                 ],
+                "additionalProperties": false,
                 "title": "StoreRoleRequest"
             },
             "StoreSystemConfigRequest": {
@@ -7753,34 +7543,23 @@
                 ],
                 "title": "StoreUserRequest"
             },
-            "SyncRolePermissionsRequest": {
-                "type": "object",
-                "properties": {
-                    "permissions": {
-                        "type": "array",
-                        "items": {
-                            "type": "string"
-                        }
-                    }
-                },
-                "required": [
-                    "permissions"
-                ],
-                "title": "SyncRolePermissionsRequest"
-            },
             "SyncUserRolesRequest": {
                 "type": "object",
                 "properties": {
-                    "roles": {
+                    "role_ids": {
                         "type": "array",
                         "items": {
-                            "type": "string"
-                        }
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 1
+                        },
+                        "uniqueItems": true
                     }
                 },
                 "required": [
-                    "roles"
+                    "role_ids"
                 ],
+                "additionalProperties": false,
                 "title": "SyncUserRolesRequest"
             },
             "SystemConfigResource": {
@@ -8120,26 +7899,6 @@
                 },
                 "title": "UpdateDictionaryTypeRequest"
             },
-            "UpdateFileByUrlRequest": {
-                "type": "object",
-                "properties": {
-                    "directory_id": {
-                        "type": [
-                            "integer",
-                            "null"
-                        ]
-                    },
-                    "url": {
-                        "type": "string",
-                        "maxLength": 2048
-                    }
-                },
-                "required": [
-                    "directory_id",
-                    "url"
-                ],
-                "title": "UpdateFileByUrlRequest"
-            },
             "UpdateFileRequest": {
                 "type": "object",
                 "properties": {
@@ -8243,11 +8002,12 @@
                     },
                     "permission_ids": {
                         "type": "array",
-                        "description": "Distinct permission IDs. Duplicate IDs are rejected.",
                         "items": {
                             "type": "integer",
-                            "format": "int64"
-                        }
+                            "format": "int64",
+                            "minimum": 1
+                        },
+                        "uniqueItems": true
                     },
                     "sort": {
                         "type": "integer",
@@ -8261,6 +8021,7 @@
                         "type": "boolean"
                     }
                 },
+                "additionalProperties": false,
                 "title": "UpdateMenuRequest"
             },
             "UpdatePermissionRequest": {
@@ -8310,13 +8071,17 @@
                         "type": "string",
                         "maxLength": 100
                     },
-                    "permissions": {
+                    "permission_ids": {
                         "type": "array",
                         "items": {
-                            "type": "string"
-                        }
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 1
+                        },
+                        "uniqueItems": true
                     }
                 },
+                "additionalProperties": false,
                 "title": "UpdateRoleRequest"
             },
             "UpdateSystemConfigRequest": {

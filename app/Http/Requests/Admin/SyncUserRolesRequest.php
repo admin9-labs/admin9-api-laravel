@@ -2,10 +2,12 @@
 
 namespace App\Http\Requests\Admin;
 
-use Illuminate\Validation\Rule;
+use App\Rules\AssignmentIdList;
+use Illuminate\Foundation\Http\Attributes\FailOnUnknownFields;
+use Illuminate\Validation\Validator;
 use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
-use Spatie\Permission\Models\Role;
 
+#[FailOnUnknownFields]
 class SyncUserRolesRequest extends EfficientFormRequest
 {
     /**
@@ -16,8 +18,16 @@ class SyncUserRolesRequest extends EfficientFormRequest
     public function rules(): array
     {
         return [
-            'roles' => ['present', 'array'],
-            'roles.*' => ['string', Rule::exists(Role::class, 'name')->where('guard_name', 'admin')],
+            'role_ids' => ['present', 'array', 'list'],
+            'role_ids.*' => ['bail', 'required', 'integer:strict', 'min:1', 'distinct'],
         ];
+    }
+
+    /**
+     * @return array<int, callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [new AssignmentIdList($this, 'role_ids')];
     }
 }

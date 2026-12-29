@@ -99,9 +99,12 @@ class AdminCoreApiContractTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.type', Menu::TYPE_PAGE)
-            ->assertJsonPath('data.permission_ids', [$permission->id])
-            ->assertJsonPath('data.permission_names', [$permission->name])
-            ->assertJsonPath('data.permissions.0.name', $permission->name);
+            ->assertJsonPath('data.permissions', [[
+                'id' => $permission->id,
+                'name' => $permission->name,
+                'display_name' => $permission->display_name,
+                'is_active' => true,
+            ]]);
 
         $this->assertResourceShape($create, $this->menuResourceKeys());
 
@@ -170,7 +173,7 @@ class AdminCoreApiContractTest extends TestCase
         $this->assertResourceShape($update, $this->permissionResourceKeys());
     }
 
-    public function test_role_and_sync_responses_return_flat_resources(): void
+    public function test_role_responses_return_flat_resources_and_patch_can_clear_permissions(): void
     {
         $permission = $this->createAdminPermission('dynamic.contract.role');
         $token = $this->managerTokenFor([
@@ -181,7 +184,7 @@ class AdminCoreApiContractTest extends TestCase
 
         $create = $this->postJson(ApiRouting::path('/admin/roles'), [
             'name' => 'contract-role',
-            'permissions' => [$permission->name],
+            'permission_ids' => [$permission->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
@@ -208,18 +211,20 @@ class AdminCoreApiContractTest extends TestCase
             ->assertJsonPath('data.permissions.0.name', $permission->name);
         $this->assertResourceShape($update, $this->roleResourceKeys());
 
-        $sync = $this->putJson(ApiRouting::path('/admin/roles/').$roleId.'/permissions', [
-            'permissions' => [],
+        $sync = $this->patchJson(ApiRouting::path('/admin/roles/').$roleId, [
+            'permission_ids' => [],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
+            ->assertJsonPath('data.name', 'renamed-contract-role')
             ->assertJsonPath('data.permissions', []);
         $this->assertResourceShape($sync, $this->roleResourceKeys());
+        $this->assertDatabaseMissing('role_has_permissions', ['role_id' => $roleId]);
     }
 
     public function test_user_and_role_sync_responses_return_flat_resources(): void
     {
-        Role::findOrCreate('contract-user-role', 'admin');
+        $role = Role::findOrCreate('contract-user-role', 'admin');
         $token = $this->managerTokenFor([
             'system.user.create',
             'system.user.view',
@@ -257,7 +262,7 @@ class AdminCoreApiContractTest extends TestCase
         $this->assertResourceShape($update, $this->userResourceKeys());
 
         $sync = $this->putJson(ApiRouting::path('/admin/users/').$userId.'/roles', [
-            'roles' => ['contract-user-role'],
+            'role_ids' => [$role->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
@@ -483,13 +488,10 @@ class AdminCoreApiContractTest extends TestCase
             'component',
             'icon',
             'type',
-            'permission_ids',
-            'permission_names',
             'permissions',
             'sort',
             'is_visible',
             'is_active',
-            'children',
             'created_at',
             'updated_at',
         ];

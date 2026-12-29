@@ -2,13 +2,15 @@
 
 namespace Tests\Feature;
 
-use App\Http\Requests\Admin\SyncRolePermissionsRequest;
 use App\Http\Requests\Admin\SyncUserRolesRequest;
+use App\Http\Requests\Admin\UpdateRoleRequest;
 use App\Models\User;
 use App\Support\ApiRouting;
 use App\Support\Audit\AdminActivityRecorder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Permission;
@@ -39,8 +41,8 @@ class AdminRoleSafetyTest extends TestCase
             ->assertJsonPath('code', 409)
             ->assertJsonPath('message', 'Reserved roles cannot be modified.');
 
-        $this->putJson(ApiRouting::path('/admin/roles/').$role->id.'/permissions', [
-            'permissions' => [],
+        $this->patchJson(ApiRouting::path('/admin/roles/').$role->id, [
+            'permission_ids' => [],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertConflict()
             ->assertJsonPath('success', false)
@@ -71,14 +73,15 @@ class AdminRoleSafetyTest extends TestCase
 
         $this->patchJson(ApiRouting::path('/admin/roles/').$role->id, [
             'name' => 'operator-renamed',
-            'permissions' => [$permission->name],
+            'permission_ids' => [$permission->id, $replacementPermission->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
+            ->assertJsonCount(2, 'data.permissions')
             ->assertJsonPath('data.name', 'operator-renamed');
 
-        $this->putJson(ApiRouting::path('/admin/roles/').$role->id.'/permissions', [
-            'permissions' => [$replacementPermission->name],
+        $this->patchJson(ApiRouting::path('/admin/roles/').$role->id, [
+            'permission_ids' => [$replacementPermission->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
@@ -129,27 +132,190 @@ class AdminRoleSafetyTest extends TestCase
         $this->seedUserRoleManagementPermission();
 
         $role = Role::findOrCreate('operator', 'admin');
-        Permission::findOrCreate('member.only.permission', 'member');
-        Role::findOrCreate('member-only-role', 'member');
+        $memberPermission = Permission::findOrCreate('member.only.permission', 'member');
+        $memberRole = Role::findOrCreate('member-only-role', 'member');
         $target = User::factory()->create(['email' => 'member-guard-role-target@example.com']);
         $token = $this->managerTokenFor([
+            'system.role.create',
             'system.role.update',
             'system.user.assign-role',
         ]);
 
-        $this->putJson(ApiRouting::path('/admin/roles/').$role->id.'/permissions', [
-            'permissions' => ['member.only.permission'],
+        $this->postJson(ApiRouting::path('/admin/roles'), [
+            'name' => 'unauthorized-role',
+            'permission_ids' => [$memberPermission->id],
+        ], ['Authorization' => 'Bearer '.$token])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('permission_ids');
+        $this->assertDatabaseMissing('roles', ['name' => 'unauthorized-role']);
+
+        $this->patchJson(ApiRouting::path('/admin/roles/').$role->id, [
+            'name' => 'unauthorized-role',
+            'permission_ids' => [$memberPermission->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
             ->assertJsonPath('success', false)
+            ->assertJsonValidationErrors('permission_ids')
             ->assertJsonPath('code', 422);
+        $this->assertSame('operator', $role->refresh()->name);
 
         $this->putJson(ApiRouting::path('/admin/users/').$target->id.'/roles', [
-            'roles' => ['member-only-role'],
+            'role_ids' => [$memberRole->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
             ->assertJsonPath('success', false)
+            ->assertJsonValidationErrors('role_ids')
             ->assertJsonPath('code', 422);
+        $this->assertSame([], $this->userRoleNames($target));
+    }
+
+    public function test_removed_role_endpoint_and_name_based_fields_cannot_change_assignments(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor([
+            'system.role.create', 'system.role.update', 'system.user.assign-role',
+        ])];
+        $role = Role::findOrCreate('assigned-role', 'admin');
+        $permission = $this->createPermission('dynamic.assigned');
+        $role->givePermissionTo($permission);
+        $target = User::factory()->create();
+        $target->assignRole($role);
+
+        $this->putJson(ApiRouting::adminPath("/roles/{$role->id}/permissions"), ['permissions' => []], $headers)
+            ->assertNotFound();
+        $this->postJson(ApiRouting::adminPath('/roles'), [
+            'name' => 'legacy-create',
+            'permissions' => [$permission->name],
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permissions.0');
+        $this->patchJson(ApiRouting::adminPath("/roles/{$role->id}"), [
+            'name' => 'legacy-update',
+            'permission_ids' => [],
+            'permissions' => [],
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permissions');
+        $this->putJson(ApiRouting::adminPath("/users/{$target->id}/roles"), [
+            'role_ids' => [],
+            'roles' => [],
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('roles');
+        $this->putJson(ApiRouting::adminPath("/users/{$target->id}/roles"), [], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('role_ids')->assertJsonMissingPath('errors.body');
+        $this->postJson(ApiRouting::adminPath('/roles?permissions[]=old'), ['name' => 'legacy-create'], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('permissions');
+        $this->post(ApiRouting::adminPath('/roles'), [
+            'name' => 'legacy-create',
+            'permissions' => UploadedFile::fake()->create('old.txt'),
+        ], $headers + ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('permissions');
+        $this->patchJson(ApiRouting::adminPath("/roles/{$role->id}?name=changed"), ['permission_ids' => []], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->putJson(ApiRouting::adminPath("/users/{$target->id}/roles?roles[]=old"), ['role_ids' => []], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('roles');
+
+        $this->assertDatabaseMissing('roles', ['name' => 'legacy-create']);
+        $this->assertSame('assigned-role', $role->refresh()->name);
+        $this->assertSame([$permission->name], $this->rolePermissionNames($role));
+        $this->assertSame([$role->name], $this->userRoleNames($target));
+    }
+
+    #[DataProvider('invalidRoleBodies')]
+    public function test_invalid_role_patch_returns_422_without_writing_or_auditing(string $body, string $field): void
+    {
+        $role = Role::findOrCreate('retained', 'admin');
+        $permission = $this->createPermission('dynamic.retained');
+        $role->givePermissionTo($permission);
+        $token = $this->managerTokenFor(['system.role.update']);
+        $activityCount = Activity::query()->count();
+
+        $this->call('PATCH', ApiRouting::adminPath("/roles/{$role->id}"), server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_AUTHORIZATION' => 'Bearer '.$token,
+        ], content: $body)->assertUnprocessable()->assertJsonValidationErrors($field);
+
+        $this->assertSame('retained', $role->refresh()->name);
+        $this->assertSame([$permission->name], $this->rolePermissionNames($role));
+        $this->assertSame($activityCount, Activity::query()->count());
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function invalidRoleBodies(): array
+    {
+        return [
+            'array root' => ['[]', 'body'],
+            'null root' => ['null', 'body'],
+            'invalid JSON' => ['{"permission_ids":', 'body'],
+            'method override' => ['{"name":"changed","_method":"PATCH"}', '_method'],
+            'token' => ['{"permission_ids":[],"_token":null}', '_token'],
+            'confirmation' => ['{"permission_ids":[],"permission_ids_confirmation":[]}', 'permission_ids_confirmation'],
+        ];
+    }
+
+    #[DataProvider('invalidAssignmentIds')]
+    public function test_malformed_or_missing_ids_return_422_and_preserve_assignments(mixed $ids, string $suffix): void
+    {
+        $permission = $this->createPermission('dynamic.retained');
+        $role = Role::findOrCreate('retained', 'admin');
+        $role->givePermissionTo($permission);
+        $user = User::factory()->create();
+        $user->assignRole($role);
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor([
+            'system.role.create', 'system.role.update', 'system.user.assign-role',
+        ])];
+
+        $this->postJson(ApiRouting::adminPath('/roles'), [
+            'name' => 'invalid-role', 'permission_ids' => $ids,
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permission_ids'.$suffix);
+        $this->patchJson(ApiRouting::adminPath("/roles/{$role->id}"), [
+            'name' => 'invalid-role', 'permission_ids' => $ids,
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permission_ids'.$suffix);
+        $this->putJson(ApiRouting::adminPath("/users/{$user->id}/roles"), [
+            'role_ids' => $ids,
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('role_ids'.$suffix);
+
+        $this->assertDatabaseMissing('roles', ['name' => 'invalid-role']);
+        $this->assertSame([$permission->name], $this->rolePermissionNames($role));
+        $this->assertSame([$role->name], $this->userRoleNames($user));
+    }
+
+    /**
+     * @return array<string, array{mixed, string}>
+     */
+    public static function invalidAssignmentIds(): array
+    {
+        return [
+            'null' => [null, ''],
+            'empty object' => [(object) [], ''],
+            'numeric-keyed object' => [(object) [1], ''],
+            'keyed array' => [['id' => 1], ''],
+            'duplicate' => [[1, 1], '.0'],
+            'numeric string' => [['1'], '.0'],
+            'boolean' => [[true], '.0'],
+            'nested array' => [[[1]], '.0'],
+            'zero' => [[0], '.0'],
+            'nonexistent id' => [[PHP_INT_MAX], ''],
+        ];
+    }
+
+    public function test_actor_losing_super_admin_after_authentication_cannot_grant_reserved_roles(): void
+    {
+        $this->seedUserRoleManagementPermission();
+        $actor = $this->createSuperAdmin('stale-super-admin@example.com');
+        $actor->givePermissionTo('system.user.assign-role');
+        $this->createSuperAdmin('active-super-admin@example.com');
+        $target = User::factory()->create();
+        $token = $this->adminTokenFor($actor);
+        $this->app->afterResolving(SyncUserRolesRequest::class, function (SyncUserRolesRequest $request) use ($actor): void {
+            $request->user('admin')->load('roles');
+            $actor->fresh()->removeRole('super-admin');
+        });
+
+        $this->putJson(ApiRouting::adminPath("/users/{$target->id}/roles"), [
+            'role_ids' => [Role::findByName('super-admin', 'admin')->id],
+        ], ['Authorization' => 'Bearer '.$token])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('role_ids');
+
+        $this->assertFalse($actor->fresh()->hasRole('super-admin'));
+        $this->assertFalse($target->fresh()->hasRole('super-admin'));
     }
 
     public function test_non_super_admin_cannot_grant_or_remove_super_admin_role(): void
@@ -160,14 +326,14 @@ class AdminRoleSafetyTest extends TestCase
         $token = $this->managerTokenFor(['system.user.assign-role']);
 
         $this->putJson(ApiRouting::path('/admin/users/').$target->id.'/roles', [
-            'roles' => ['super-admin'],
+            'role_ids' => [Role::findByName('super-admin', 'admin')->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
             ->assertJsonPath('success', false)
             ->assertJsonPath('code', 422);
 
         $this->putJson(ApiRouting::path('/admin/users/').$currentSuperAdmin->id.'/roles', [
-            'roles' => [],
+            'role_ids' => [],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
             ->assertJsonPath('success', false)
@@ -185,7 +351,7 @@ class AdminRoleSafetyTest extends TestCase
         $token = $this->adminTokenFor($actor);
 
         $this->putJson(ApiRouting::path('/admin/users/').$target->id.'/roles', [
-            'roles' => ['super-admin'],
+            'role_ids' => [Role::findByName('super-admin', 'admin')->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
@@ -200,7 +366,7 @@ class AdminRoleSafetyTest extends TestCase
         $token = $this->adminTokenFor($superAdmin);
 
         $this->putJson(ApiRouting::path('/admin/users/').$superAdmin->id.'/roles', [
-            'roles' => [],
+            'role_ids' => [],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
             ->assertJsonPath('success', false)
@@ -218,7 +384,7 @@ class AdminRoleSafetyTest extends TestCase
         $token = $this->adminTokenFor($activeSuperAdmin);
 
         $this->putJson(ApiRouting::path('/admin/users/').$inactiveSuperAdmin->id.'/roles', [
-            'roles' => [],
+            'role_ids' => [],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
@@ -235,7 +401,7 @@ class AdminRoleSafetyTest extends TestCase
         $token = $this->adminTokenFor($actingSuperAdmin);
 
         $this->putJson(ApiRouting::path('/admin/users/').$targetSuperAdmin->id.'/roles', [
-            'roles' => [],
+            'role_ids' => [],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
@@ -272,16 +438,16 @@ class AdminRoleSafetyTest extends TestCase
         $role = Role::findOrCreate('permission-delete-race', 'admin');
         $role->givePermissionTo($oldPermission);
         $token = $this->managerTokenFor(['system.role.update']);
-        $this->app->afterResolving(SyncRolePermissionsRequest::class, function () use ($deletedPermission): void {
+        $this->app->afterResolving(UpdateRoleRequest::class, function () use ($deletedPermission): void {
             $deletedPermission->delete();
         });
 
-        $this->putJson(ApiRouting::path("/admin/roles/{$role->id}/permissions"), [
-            'permissions' => [$deletedPermission->name],
+        $this->patchJson(ApiRouting::path("/admin/roles/{$role->id}"), [
+            'permission_ids' => [$deletedPermission->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertUnprocessable()
             ->assertJsonPath('code', 422)
-            ->assertJsonPath('errors.permissions', ['One or more selected permissions no longer exist.'])
+            ->assertJsonPath('errors.permission_ids', ['One or more selected permissions no longer exist.'])
             ->assertJsonPath('message', 'One or more selected permissions no longer exist.');
 
         $this->assertSame([$oldPermission->name], $this->rolePermissionNames($role));
@@ -299,10 +465,10 @@ class AdminRoleSafetyTest extends TestCase
         });
 
         $this->putJson(ApiRouting::path("/admin/users/{$user->id}/roles"), [
-            'roles' => [$deletedRole->name],
+            'role_ids' => [$deletedRole->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('roles');
+            ->assertJsonValidationErrors('role_ids');
 
         $this->assertSame([$oldRole->name], $this->userRoleNames($user));
     }
@@ -317,7 +483,7 @@ class AdminRoleSafetyTest extends TestCase
         $this->assertAuditFailure(function () use ($permission, $token): void {
             $this->postJson(ApiRouting::path('/admin/roles'), [
                 'name' => 'rollback-created-role',
-                'permissions' => [$permission->name],
+                'permission_ids' => [$permission->id],
             ], ['Authorization' => 'Bearer '.$token]);
         });
 
@@ -355,8 +521,8 @@ class AdminRoleSafetyTest extends TestCase
             }
         });
 
-        $this->putJson(ApiRouting::path("/admin/roles/{$role->id}/permissions"), [
-            'permissions' => [],
+        $this->patchJson(ApiRouting::path("/admin/roles/{$role->id}"), [
+            'permission_ids' => [],
         ], ['Authorization' => 'Bearer '.$token])->assertOk();
 
         $registrar->clearPermissionsCollection();
@@ -376,7 +542,7 @@ class AdminRoleSafetyTest extends TestCase
         $this->assertAuditFailure(function () use ($newPermission, $role, $token): void {
             $this->patchJson(ApiRouting::path('/admin/roles/').$role->id, [
                 'name' => 'rollback-updated-role-renamed',
-                'permissions' => [$newPermission->name],
+                'permission_ids' => [$newPermission->id],
             ], ['Authorization' => 'Bearer '.$token]);
         });
 
@@ -395,8 +561,8 @@ class AdminRoleSafetyTest extends TestCase
         $this->bindFailingActivityRecorder();
 
         $this->assertAuditFailure(function () use ($newPermission, $role, $token): void {
-            $this->putJson(ApiRouting::path('/admin/roles/').$role->id.'/permissions', [
-                'permissions' => [$newPermission->name],
+            $this->patchJson(ApiRouting::path('/admin/roles/').$role->id, [
+                'permission_ids' => [$newPermission->id],
             ], ['Authorization' => 'Bearer '.$token]);
         });
 
@@ -433,7 +599,7 @@ class AdminRoleSafetyTest extends TestCase
 
         $this->assertAuditFailure(function () use ($newRole, $target, $token): void {
             $this->putJson(ApiRouting::path('/admin/users/').$target->id.'/roles', [
-                'roles' => [$newRole->name],
+                'role_ids' => [$newRole->id],
             ], ['Authorization' => 'Bearer '.$token]);
         });
 

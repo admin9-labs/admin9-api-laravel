@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Member;
 use App\Models\User;
 use App\Support\ApiRouting;
+use App\Support\Auth\MemberSessionManager;
 use App\Support\Security\PasswordPolicy;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -21,7 +22,7 @@ class PasswordPolicyTest extends TestCase
     public function test_password_changes_reject_values_bcrypt_cannot_preserve(string $guard, string $password): void
     {
         $account = $guard === 'admin' ? User::factory()->create() : Member::factory()->create();
-        $token = Auth::guard($guard)->login($account);
+        $token = $this->tokenFor($account);
         $path = $guard === 'admin' ? '/admin/auth/password' : '/auth/password';
 
         $this->putJson(ApiRouting::path($path), [
@@ -40,7 +41,7 @@ class PasswordPolicyTest extends TestCase
     public function test_maximum_bcrypt_password_can_be_changed_and_used_to_login(string $guard, string $password): void
     {
         $account = $guard === 'admin' ? User::factory()->create() : Member::factory()->create();
-        $token = Auth::guard($guard)->login($account);
+        $token = $this->tokenFor($account);
         $prefix = $guard === 'admin' ? '/admin/auth' : '/auth';
 
         $this->putJson(ApiRouting::path($prefix.'/password'), [
@@ -53,6 +54,13 @@ class PasswordPolicyTest extends TestCase
             $guard === 'admin' ? 'email' : 'account' => $account->email,
             'password' => $password,
         ])->assertOk();
+    }
+
+    private function tokenFor(User|Member $account): string
+    {
+        return $account instanceof Member
+            ? app(MemberSessionManager::class)->login($account, ['password' => 'password'])['token']
+            : Auth::guard('admin')->login($account);
     }
 
     public function test_argon_password_policy_does_not_inherit_bcrypt_byte_limit(): void

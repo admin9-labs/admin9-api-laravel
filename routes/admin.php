@@ -48,9 +48,6 @@ Route::name('admin.')->group(function () use ($adminPermission): void {
         Route::patch('/roles/{role}', [RoleController::class, 'update'])
             ->middleware($adminPermission('system.role.update'))
             ->name('roles.update');
-        Route::put('/roles/{role}/permissions', [RoleController::class, 'syncPermissions'])
-            ->middleware($adminPermission('system.role.update'))
-            ->name('roles.permissions.update');
 
         Route::apiResource('permissions', PermissionController::class)
             ->except('update')
@@ -93,10 +90,6 @@ Route::name('admin.')->group(function () use ($adminPermission): void {
             ->middleware($adminPermission('system.member.invalidate-sessions'))
             ->name('members.invalidate-sessions');
 
-        Route::put('/files/by-url', [FileController::class, 'updateByUrl'])
-            ->middleware($adminPermission('system.file.update'))->name('files.by-url.update');
-        Route::delete('/files/by-url', [FileController::class, 'destroyByUrl'])
-            ->middleware($adminPermission('system.file.delete'))->name('files.by-url.destroy');
         Route::apiResource('file-directories', FileDirectoryController::class)
             ->only(['index', 'store', 'destroy'])
             ->middlewareFor('index', $adminPermission('system.file.view'))
@@ -111,8 +104,9 @@ Route::name('admin.')->group(function () use ($adminPermission): void {
                 'throttle:admin-file-upload',
             ])
             ->middlewareFor('destroy', $adminPermission('system.file.delete'))
-            ->parameters(['files' => 'file']);
+            ->whereNumber('file');
         Route::patch('/files/{file}', [FileController::class, 'update'])
+            ->whereNumber('file')
             ->middleware($adminPermission('system.file.update'))
             ->name('files.update');
 

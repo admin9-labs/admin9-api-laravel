@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Models\File;
 use App\Models\FileDirectory;
 use App\Support\ApiRouting;
+use App\Support\FileUploadPolicy;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
@@ -88,18 +90,77 @@ class AdminFileDirectoryManagementTest extends TestCase
         $this->assertCount(1, Storage::disk('public')->allFiles());
     }
 
-    public function test_files_can_move_by_id_and_exact_public_url_without_changing_their_storage_path(): void
+    public function test_upload_inspects_the_file_and_reads_the_destination_once(): void
     {
         Storage::fake('public');
-        $headers = $this->headersFor(['system.file.update']);
+        $headers = $this->headersFor(['system.file.create']);
+        $directory = FileDirectory::factory()->create();
+        $this->partialMock(FileUploadPolicy::class)->shouldReceive('inspect')->once()->passthru();
+
+        DB::enableQueryLog();
+        try {
+            $this->post(ApiRouting::path('/admin/files'), [
+                'file' => UploadedFile::fake()->image('cover.png'),
+                'directory_id' => (string) $directory->id,
+                'allowed_types' => ['image'],
+            ], $headers + ['Accept' => 'application/json'])
+                ->assertOk()
+                ->assertJsonPath('data.directory_id', $directory->id);
+
+            $this->assertCount(1, array_filter(
+                DB::getQueryLog(),
+                static fn (array $query): bool => str_contains($query['query'], 'file_directories'),
+            ));
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+    }
+
+    #[DataProvider('invalidAllowedTypes')]
+    public function test_upload_rejects_malformed_type_constraints_with_422_before_inspection(mixed $allowedTypes, string $field): void
+    {
+        Storage::fake('public');
+        $headers = $this->headersFor(['system.file.create']);
+        $this->partialMock(FileUploadPolicy::class)->shouldNotReceive('inspect');
+
+        $this->post(ApiRouting::path('/admin/files'), [
+            'file' => UploadedFile::fake()->image('cover.png'),
+            'allowed_types' => $allowedTypes,
+        ], $headers + ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors($field);
+
+        $this->assertDatabaseCount('files', 0);
+    }
+
+    public static function invalidAllowedTypes(): array
+    {
+        return [
+            'string' => ['image', 'allowed_types'],
+            'empty' => [[], 'allowed_types'],
+            'non-list' => [['type' => 'image'], 'allowed_types'],
+            'duplicate' => [['image', 'image'], 'allowed_types.0'],
+            'unknown' => [['archive'], 'allowed_types.0'],
+        ];
+    }
+
+    public function test_files_can_move_by_id_without_changing_their_storage_path_or_public_url(): void
+    {
+        Storage::fake('public');
+        $headers = $this->headersFor(['system.file.view', 'system.file.update']);
         $directory = FileDirectory::factory()->create();
         $file = File::factory()->create();
-        $url = Storage::disk('public')->url($file->path);
+        $path = $file->path;
+        Storage::disk('public')->put($path, 'original');
+        $url = Storage::disk('public')->url($path);
         $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => $directory->id], $headers)->assertOk();
         $this->assertSame($directory->id, $file->refresh()->directory_id);
-        $this->putJson(ApiRouting::path('/admin/files/by-url'), ['url' => $url, 'directory_id' => null], $headers)->assertOk();
+        $this->getJson(ApiRouting::path('/admin/files'), $headers)->assertOk()->assertJsonPath('data.0.url', $url);
+        $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => null], $headers)->assertOk();
         $this->assertNull($file->refresh()->directory_id);
-        $this->assertSame($url, Storage::disk('public')->url($file->path));
+        $this->assertSame($path, $file->path);
+        $this->assertSame('original', Storage::disk('public')->get($path));
         $audits = Activity::query()->where('event', 'file_moved')->orderBy('id')->get();
         $this->assertCount(2, $audits);
         $this->assertNull($audits[0]->properties['previous_directory_id']);
@@ -108,7 +169,6 @@ class AdminFileDirectoryManagementTest extends TestCase
         $this->assertNull($audits[1]->properties['directory_id']);
         $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), [], $headers)->assertUnprocessable();
         $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => 999999], $headers)->assertUnprocessable();
-        $this->putJson(ApiRouting::path('/admin/files/by-url'), ['url' => $url.'?download=1', 'directory_id' => null], $headers)->assertNotFound();
     }
 
     public function test_pending_failed_and_deleting_files_cannot_move(): void
@@ -121,24 +181,25 @@ class AdminFileDirectoryManagementTest extends TestCase
         }
     }
 
-    public function test_deleting_by_url_only_resolves_existing_files_on_the_public_disk(): void
+    public function test_retired_url_operations_return_404_without_touching_metadata_bytes_or_audits(): void
     {
         Storage::fake('public');
-        $headers = $this->headersFor(['system.file.delete']);
+        $headers = $this->headersFor(['system.file.update', 'system.file.delete']);
+        $directory = FileDirectory::factory()->create();
         $file = File::factory()->create();
         Storage::disk('public')->put($file->path, 'test');
         $url = Storage::disk('public')->url($file->path);
         $endpoint = ApiRouting::path('/admin/files/by-url');
-        foreach (['https://external.test/file.pdf', $url.'?download=1', Storage::disk('public')->url('missing.pdf')] as $invalidUrl) {
-            $this->deleteJson($endpoint.'?'.http_build_query(['url' => $invalidUrl]), [], $headers)->assertNotFound();
-        }
-        $this->deleteJson($endpoint.'?'.http_build_query(['url' => $url]), [], $headers)->assertOk();
-        $this->assertDatabaseMissing('files', ['id' => $file->id]);
-        Storage::disk('public')->assertMissing($file->path);
+        $this->putJson($endpoint, ['url' => $url, 'directory_id' => $directory->id], $headers)->assertNotFound();
+        $this->deleteJson($endpoint.'?'.http_build_query(['url' => $url]), [], $headers)->assertNotFound();
+        $this->assertNull($file->refresh()->directory_id);
+        $this->assertNull($file->deletion_token);
+        $this->assertSame('test', Storage::disk('public')->get($file->path));
+        $this->assertSame(0, Activity::query()->whereIn('event', ['file_moved', 'file_deleted'])->count());
     }
 
     #[DataProvider('protectedEndpointProvider')]
-    public function test_file_directory_and_url_operations_require_their_own_permissions(string $method, string $path, array $body): void
+    public function test_file_and_directory_operations_require_their_own_permissions(string $method, string $path, array $body): void
     {
         FileDirectory::factory()->create(['id' => 1]);
         File::factory()->create(['id' => 1]);
@@ -153,8 +214,7 @@ class AdminFileDirectoryManagementTest extends TestCase
             ['POST', '/admin/file-directories', ['name' => 'Blocked']],
             ['DELETE', '/admin/file-directories/1', []],
             ['PATCH', '/admin/files/1', ['directory_id' => null]],
-            ['PUT', '/admin/files/by-url', ['url' => '/storage/test', 'directory_id' => null]],
-            ['DELETE', '/admin/files/by-url', ['url' => '/storage/test']],
+            ['DELETE', '/admin/files/1', []],
         ];
     }
 

@@ -63,7 +63,7 @@ class OpenApiPartialSchemaTest extends TestCase
         ];
     }
 
-    public function test_menu_permissions_reference_is_added_without_menu_request_schemas(): void
+    public function test_menu_permission_summaries_are_independent_of_the_full_permission_schema(): void
     {
         $document = OpenApi::make('3.1.2');
         $document->components->addSchema(MenuResource::class, Schema::fromType(new ObjectType));
@@ -72,12 +72,13 @@ class OpenApiPartialSchemaTest extends TestCase
         app(AdminApiOpenApiContract::class)->transformDocument($document, true);
 
         $menu = $document->components->schemas[MenuResource::class]->toArray();
-        $permissionReference = $document->components->getSchemaReference(PermissionResource::class)->toArray();
-        $this->assertSame($permissionReference, $menu['properties']['permissions']['items']);
+        $items = $menu['properties']['permissions']['items'];
+        $this->assertSame(['id', 'name', 'display_name', 'is_active'], array_keys($items['properties']));
+        $this->assertSame(['string', 'null'], $items['properties']['display_name']['type']);
         $this->assertContains('permissions', $menu['required']);
     }
 
-    public function test_missing_permission_schema_preserves_the_existing_menu_permissions_shape(): void
+    public function test_menu_summary_has_no_parallel_permission_arrays_without_a_permission_schema(): void
     {
         $document = OpenApi::make('3.1.2');
         $permissions = (new ArrayType)->setItems(new ObjectType);
@@ -88,8 +89,9 @@ class OpenApiPartialSchemaTest extends TestCase
         app(AdminApiOpenApiContract::class)->transformDocument($document, true);
 
         $menu = $document->components->schemas[MenuResource::class]->toArray();
-        $this->assertSame($permissions->toArray(), $menu['properties']['permissions']);
-        $this->assertArrayHasKey('permission_ids', $menu['properties']);
+        $this->assertSame('array', $menu['properties']['permissions']['type']);
+        $this->assertArrayNotHasKey('permission_ids', $menu['properties']);
+        $this->assertArrayNotHasKey('permission_names', $menu['properties']);
     }
 
     public function test_an_empty_document_does_not_gain_unrelated_schemas(): void

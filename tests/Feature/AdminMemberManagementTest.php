@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
@@ -71,11 +72,31 @@ class AdminMemberManagementTest extends TestCase
             ]])
             ->assertJsonMissingPath('data.password')
             ->assertJsonMissingPath('data.auth_version');
+    }
 
-        $legacyMember = Member::factory()->create(['name' => null]);
-        $this->getJson(ApiRouting::path('/admin/members/').$legacyMember->id, $headers)
-            ->assertOk()
-            ->assertJsonPath('data.name', '');
+    #[DataProvider('storedMemberNames')]
+    public function test_both_apis_normalize_missing_member_names_without_rewriting_the_stored_name(?string $name, ?string $expected): void
+    {
+        $member = Member::factory()->create(['name' => $name]);
+        $headers = $this->authorizationHeader($this->managerTokenFor(self::PERMISSIONS));
+        $path = ApiRouting::path('/admin/members/').$member->id;
+
+        $this->getJson($path, $headers)->assertOk()
+            ->assertJsonStructure(['data' => ['name']])
+            ->assertJsonPath('data.name', $expected);
+        $this->patchJson($path, ['mobile' => '13812345678'], $headers)->assertOk()
+            ->assertJsonPath('data.name', $expected);
+        $this->assertSame($name, $member->refresh()->name);
+
+        $token = $this->memberTokenFor($member, 'password');
+        $this->getJson(ApiRouting::path('/auth/me'), $this->authorizationHeader($token))->assertOk()
+            ->assertJsonStructure(['data' => ['member' => ['name']]])
+            ->assertJsonPath('data.member.name', $expected);
+    }
+
+    public static function storedMemberNames(): array
+    {
+        return ['missing' => [null, null], 'empty' => ['', null], 'zero' => ['0', '0']];
     }
 
     public function test_member_search_treats_sql_wildcards_literally_and_keeps_the_active_filter_grouped(): void
@@ -195,6 +216,13 @@ class AdminMemberManagementTest extends TestCase
             'mobile' => '13800000001',
         ]);
         $headers = $this->authorizationHeader($this->managerTokenFor(self::PERMISSIONS));
+
+        $this->postJson(ApiRouting::path('/admin/members'), [
+            'email' => 'nameless@example.com',
+            'password' => 'member-password',
+            'password_confirmation' => 'member-password',
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->assertDatabaseMissing(Member::class, ['email' => 'nameless@example.com']);
 
         $this->postJson(ApiRouting::path('/admin/members'), [
             'name' => 'Missing Identity',

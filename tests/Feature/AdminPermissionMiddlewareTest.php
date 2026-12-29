@@ -158,8 +158,8 @@ class AdminPermissionMiddlewareTest extends TestCase
         $oldCache = $registrar->getCacheRepository()->get($registrar->cacheKey);
 
         $this->getJson(ApiRouting::path('/admin/roles'), ['Authorization' => 'Bearer '.$token])->assertOk();
-        $this->putJson(ApiRouting::path('/admin/roles/').$role->id.'/permissions', [
-            'permissions' => [],
+        $this->patchJson(ApiRouting::path('/admin/roles/').$role->id, [
+            'permission_ids' => [],
         ], ['Authorization' => 'Bearer '.$managerToken])->assertOk();
 
         $registrar->getCacheRepository()->put($registrar->cacheKey, $oldCache, 60);

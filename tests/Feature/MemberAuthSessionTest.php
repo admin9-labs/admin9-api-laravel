@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Actions\Admin\ManageMember;
 use App\Models\Member;
 use App\Models\MemberAuthSession;
+use App\Models\MemberTokenRefresh;
 use App\Models\User;
 use App\Support\ApiRouting;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -19,18 +20,33 @@ class MemberAuthSessionTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
-    public function test_login_issues_a_session_and_refresh_preserves_its_sid(): void
+    #[DataProvider('refreshIssuedAtProvider')]
+    public function test_login_issues_a_session_and_refresh_preserves_its_sid(bool $refreshIssuedAt): void
     {
+        config(['jwt.refresh_iat' => $refreshIssuedAt]);
+        $this->freezeTime();
         $member = Member::factory()->create();
         $token = $this->login($member);
-        $sid = $this->claims($token)['sid'];
+        $claims = $this->claims($token);
         $session = MemberAuthSession::query()->sole();
-        $this->assertSame($session->id, $sid);
+        $this->assertSame($session->id, $claims['sid']);
         $this->assertSame($member->id, $session->member_id);
-        $refreshed = $this->postJson(ApiRouting::path('/auth/refresh'), headers: $this->headers($token))->assertOk()->json('data.access_token');
-        $this->assertSame($sid, $this->claims($refreshed)['sid']);
+        $this->travel(10)->minutes();
+        $response = $this->postJson(ApiRouting::path('/auth/refresh'), headers: $this->headers($token))->assertOk();
+        $refreshed = $response->json('data.access_token');
+        $replacement = $this->claims($refreshed);
+        $issuedAt = $refreshIssuedAt ? now()->timestamp : $claims['iat'];
+        $this->assertSame($claims['sid'], $replacement['sid']);
+        $this->assertSame($issuedAt, $replacement['iat']);
+        $this->assertSame($issuedAt + 60 * (int) config('jwt.refresh_ttl'), $session->refresh()->expires_at->timestamp);
+        $response->assertJsonPath('data.expires_in', $replacement['exp'] - now()->timestamp);
         $this->assertSame(1, MemberAuthSession::query()->count());
         $this->getJson(ApiRouting::path('/auth/me'), $this->headers($refreshed))->assertOk();
+    }
+
+    public static function refreshIssuedAtProvider(): array
+    {
+        return ['fixed lifetime' => [false], 'sliding lifetime' => [true]];
     }
 
     public function test_logout_revokes_only_the_current_session_including_its_replacement(): void
@@ -46,14 +62,13 @@ class MemberAuthSessionTest extends TestCase
         $this->assertNotNull(MemberAuthSession::query()->findOrFail($this->claims($first, false)['sid'])->revoked_at);
     }
 
-    public function test_logout_all_invalidates_sessions_and_legacy_tokens(): void
+    public function test_logout_all_invalidates_all_active_sessions(): void
     {
         $member = Member::factory()->create();
-        $legacy = Auth::guard('member')->login($member);
         $first = $this->login($member);
         $second = $this->login($member);
         $this->deleteJson(ApiRouting::path('/auth/sessions'), headers: $this->headers($first))->assertOk();
-        foreach ([$first, $second, $legacy] as $token) {
+        foreach ([$first, $second] as $token) {
             $this->getJson(ApiRouting::path('/auth/me'), $this->headers($token))->assertUnauthorized();
             $this->postJson(ApiRouting::path('/auth/refresh'), headers: $this->headers($token))->assertUnauthorized();
         }
@@ -66,7 +81,7 @@ class MemberAuthSessionTest extends TestCase
     }
 
     #[DataProvider('unavailableSessionProvider')]
-    public function test_revoked_expired_and_foreign_sessions_cannot_access_or_refresh(string $state): void
+    public function test_unavailable_sessions_cannot_access_or_refresh(string $state): void
     {
         $this->freezeTime();
         $member = Member::factory()->create();
@@ -76,6 +91,7 @@ class MemberAuthSessionTest extends TestCase
             'revoked' => ['revoked_at' => now()],
             'expired' => ['expires_at' => now()->subSecond()],
             'foreign' => ['member_id' => Member::factory()->create()->id],
+            'stale version' => ['auth_version' => $member->auth_version + 1],
         })->save();
         $this->getJson(ApiRouting::path('/auth/me'), $this->headers($token))->assertUnauthorized();
         $this->postJson(ApiRouting::path('/auth/refresh'), headers: $this->headers($token))->assertUnauthorized();
@@ -83,35 +99,43 @@ class MemberAuthSessionTest extends TestCase
 
     public static function unavailableSessionProvider(): array
     {
-        return [['revoked'], ['expired'], ['foreign']];
+        return [['revoked'], ['expired'], ['foreign'], ['stale version']];
     }
 
-    public function test_legacy_tokens_remain_usable_and_adopt_a_session_on_first_refresh(): void
+    public function test_tokens_without_sid_return_401_without_creating_a_session_or_changing_credentials(): void
     {
         $member = Member::factory()->create();
-        $this->freezeTime();
-        $legacy = Auth::guard('member')->login($member);
-        $originalRefreshExpiry = now()->addMinutes((int) config('jwt.refresh_ttl'));
-        $this->travel(10)->minutes();
-        $this->getJson(ApiRouting::path('/auth/me'), $this->headers($legacy))->assertOk();
-        $this->assertSame(0, MemberAuthSession::query()->count());
-        $replacement = $this->postJson(ApiRouting::path('/auth/refresh'), headers: $this->headers($legacy))->assertOk()->json('data.access_token');
-        $this->assertSame(MemberAuthSession::query()->sole()->id, $this->claims($replacement)['sid']);
-        $this->assertSame($originalRefreshExpiry->timestamp, MemberAuthSession::query()->sole()->expires_at->timestamp);
+        $token = Auth::guard('member')->login($member);
+        $headers = $this->headers($token);
+        $this->assertArrayNotHasKey('sid', $this->claims($token));
+
+        $this->getJson(ApiRouting::path('/auth/me'), $headers)->assertUnauthorized();
+        $this->postJson(ApiRouting::path('/auth/refresh'), headers: $headers)->assertUnauthorized();
+        $this->postJson(ApiRouting::path('/auth/logout'), headers: $headers)->assertUnauthorized();
+        $this->deleteJson(ApiRouting::path('/auth/sessions'), headers: $headers)->assertUnauthorized();
+        $this->putJson(ApiRouting::path('/auth/password'), [
+            'current_password' => 'password', 'password' => 'replacement-password', 'password_confirmation' => 'replacement-password',
+        ], $headers)->assertUnauthorized();
+
+        $this->assertDatabaseCount(MemberAuthSession::class, 0);
+        $this->assertDatabaseCount(MemberTokenRefresh::class, 0);
+        $this->assertSame($member->auth_version, $member->fresh()->auth_version);
     }
 
     #[DataProvider('malformedSidProvider')]
-    public function test_malformed_sid_is_rejected_instead_of_being_treated_as_a_legacy_token(mixed $sid): void
+    public function test_malformed_or_unknown_sid_returns_401_without_creating_a_session(mixed $sid): void
     {
         $member = Member::factory()->create();
         $token = Auth::guard('member')->claims(['sid' => $sid])->login($member);
         $this->getJson(ApiRouting::path('/auth/me'), $this->headers($token))->assertUnauthorized();
         $this->postJson(ApiRouting::path('/auth/refresh'), headers: $this->headers($token))->assertUnauthorized();
+        $this->assertDatabaseCount(MemberAuthSession::class, 0);
+        $this->assertDatabaseCount(MemberTokenRefresh::class, 0);
     }
 
     public static function malformedSidProvider(): array
     {
-        return [['invalid'], [null], [123]];
+        return [['invalid'], [null], [123], [''], ['c0acb758-06db-4aba-a491-07af143f04ef']];
     }
 
     public function test_admin_invalidation_rejects_a_member_session_token(): void

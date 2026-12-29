@@ -20,8 +20,8 @@ final class MemberTokenRefreshManager
 
     public function handle(Member $member, Payload $source, Token $sourceToken): string
     {
+        $sessionId = $this->sessions->sessionId($source);
         $hash = $this->jtiHash($source->get('jti'));
-        $sessionId = $this->sessionId($source);
         $record = $this->sessions->withSession($member, $sessionId, function (Member $current, MemberAuthSession $session) use ($hash, $source, $sourceToken): MemberTokenRefresh {
             $existing = MemberTokenRefresh::query()->where('source_jti_hash', $hash)->lockForUpdate()->first();
             if ($existing !== null) {
@@ -59,7 +59,7 @@ final class MemberTokenRefreshManager
                 'source_jti_hash' => $hash, 'successor_jti_hash' => $this->jtiHash($successor->get('jti')),
                 'token' => $token, 'expires_at' => now()->addSeconds(MemberTokenRefresh::RECOVERY_SECONDS),
             ]);
-        }, (int) $source->get('iat'));
+        });
 
         try {
             $this->jwt->manager()->invalidate($sourceToken);
@@ -87,12 +87,6 @@ final class MemberTokenRefreshManager
         $this->validateSuccessor($record, $member);
 
         return $record->token;
-    }
-
-    public function sessionId(Payload $payload): ?string
-    {
-        return $this->sessions->sessionId($payload)
-            ?? MemberTokenRefresh::query()->where('source_jti_hash', $this->jtiHash($payload->get('jti')))->value('member_auth_session_id');
     }
 
     private function validateSuccessor(MemberTokenRefresh $record, Member $member): void

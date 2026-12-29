@@ -131,8 +131,8 @@ class ActivityAuditTest extends TestCase
         $this->createPermission('system.role.create');
         $this->createPermission('system.role.update');
         $this->createPermission('system.user.assign-role');
-        Permission::findOrCreate('system.menu.view', 'admin');
-        app(PermissionRegistrar::class)->forgetCachedPermissions();
+        $permission = $this->createPermission('system.menu.view');
+        $replacement = $this->createPermission('system.menu.update');
 
         $admin = User::factory()->create(['email' => 'audit-role-admin@example.com']);
         $admin->givePermissionTo(['system.role.create', 'system.role.update', 'system.user.assign-role']);
@@ -140,7 +140,7 @@ class ActivityAuditTest extends TestCase
 
         $roleResponse = $this->postJson(ApiRouting::path('/admin/roles'), [
             'name' => 'auditor',
-            'permissions' => ['system.menu.view'],
+            'permission_ids' => [$permission->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true);
@@ -148,28 +148,32 @@ class ActivityAuditTest extends TestCase
         $roleId = $roleResponse->json('data.id');
         $this->assertIsInt($roleId);
 
-        $this->putJson(ApiRouting::path('/admin/roles/').$roleId.'/permissions', [
-            'permissions' => ['system.menu.view'],
-            'authorization' => 'Bearer should-not-log',
+        $this->patchJson(ApiRouting::path('/admin/roles/').$roleId, [
+            'permission_ids' => [$replacement->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk();
 
         /** @var Activity $roleActivity */
         $roleActivity = Activity::query()->where('subject_type', (new Role)->getMorphClass())->where('subject_id', $roleId)->latest('id')->firstOrFail();
-        $this->assertSame('permissions_synced', $roleActivity->event);
+        $this->assertSame('updated', $roleActivity->event);
         $this->assertSame('admin', $roleActivity->properties->get('guard'));
-        $this->assertSame('admin.roles.permissions.update', $roleActivity->properties->get('route'));
+        $this->assertSame('admin.roles.update', $roleActivity->properties->get('route'));
+        $this->assertSame([$permission->name], $roleActivity->properties->get('old')['permissions']);
+        $this->assertSame([$replacement->name], $roleActivity->properties->get('attributes')['permissions']);
+        $this->assertStringNotContainsString($token, $roleActivity->properties->toJson());
         $this->assertActivityPropertiesAreSanitized($roleActivity);
 
         $target = User::factory()->create(['email' => 'role-target@example.com']);
+        $target->assignRole(Role::findOrCreate('previous-role', 'admin'));
         $this->putJson(ApiRouting::path('/admin/users/').$target->id.'/roles', [
-            'roles' => ['auditor'],
+            'role_ids' => [$roleId],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk();
 
         /** @var Activity $userActivity */
         $userActivity = Activity::query()->where('subject_type', $target->getMorphClass())->where('subject_id', $target->id)->latest('id')->firstOrFail();
         $this->assertSame('roles_synced', $userActivity->event);
+        $this->assertSame(['previous-role'], $userActivity->properties->get('old')['roles']);
         $this->assertSame(['auditor'], $userActivity->properties->get('attributes')['roles']);
     }
 

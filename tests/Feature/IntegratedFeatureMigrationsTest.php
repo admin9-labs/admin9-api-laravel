@@ -6,6 +6,7 @@ use App\Models\File;
 use App\Models\FileDirectory;
 use App\Models\Member;
 use App\Models\MemberAuthSession;
+use App\Models\MemberTokenRefresh;
 use App\Models\Permission;
 use App\Support\ApiRouting;
 use Database\Seeders\AdminRbacSeeder;
@@ -77,7 +78,7 @@ class IntegratedFeatureMigrationsTest extends TestCase
         $this->assertSame(0, FileDirectory::query()->count());
     }
 
-    public function test_session_schema_upgrade_preserves_members_and_adopts_legacy_tokens(): void
+    public function test_session_schema_upgrade_preserves_members_and_requires_a_new_login_for_tokens_without_sid(): void
     {
         $member = Member::factory()->create();
         $legacy = Auth::guard('member')->login($member);
@@ -90,9 +91,12 @@ class IntegratedFeatureMigrationsTest extends TestCase
         $sessions->up();
         $refreshes->up();
 
-        $this->assertSame(0, MemberAuthSession::query()->count());
-        $this->getJson(ApiRouting::path('/auth/me'), ['Authorization' => 'Bearer '.$legacy])->assertOk();
-        $this->postJson(ApiRouting::path('/auth/refresh'), headers: ['Authorization' => 'Bearer '.$legacy])->assertOk();
+        $this->getJson(ApiRouting::path('/auth/me'), ['Authorization' => 'Bearer '.$legacy])->assertUnauthorized();
+        $this->postJson(ApiRouting::path('/auth/refresh'), headers: ['Authorization' => 'Bearer '.$legacy])->assertUnauthorized();
+        $this->assertDatabaseCount(MemberAuthSession::class, 0);
+        $this->assertDatabaseCount(MemberTokenRefresh::class, 0);
+        $this->postJson(ApiRouting::path('/auth/login'), ['account' => $member->email, 'password' => 'password'])
+            ->assertOk()->assertJsonPath('data.member.id', $member->id);
         $this->assertSame($member->id, MemberAuthSession::query()->sole()->member_id);
     }
 }

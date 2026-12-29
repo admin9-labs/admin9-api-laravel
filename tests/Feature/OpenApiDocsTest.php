@@ -246,7 +246,7 @@ class OpenApiDocsTest extends TestCase
 
         $this->assertSame('#/components/schemas/DictionaryItemResource', $schemas['DictionaryTypeResource']['properties']['items']['items']['$ref']);
         $this->assertSame('#/components/schemas/DictionaryTypeResource', $schemas['DictionaryItemResource']['properties']['type']['$ref']);
-        $this->assertSame('#/components/schemas/PermissionResource', $schemas['MenuResource']['properties']['permissions']['items']['$ref']);
+        $this->assertSame(['id', 'name', 'display_name', 'is_active'], $schemas['MenuResource']['properties']['permissions']['items']['required']);
     }
 
     public function test_client_member_primary_key_is_read_only_without_changing_other_fields_or_response_references(): void
@@ -285,7 +285,7 @@ class OpenApiDocsTest extends TestCase
 
         foreach (['StoreMenuRequest', 'UpdateMenuRequest'] as $schemaName) {
             $this->assertSame(['type' => ['integer', 'null']], $schemas[$schemaName]['properties']['parent_id']);
-            $this->assertSame(['type' => 'integer', 'format' => 'int64'], $schemas[$schemaName]['properties']['permission_ids']['items']);
+            $this->assertSame(['type' => 'integer', 'format' => 'int64', 'minimum' => 1], $schemas[$schemaName]['properties']['permission_ids']['items']);
         }
 
         foreach ($this->operationsById($document) as $operationId => $operation) {
@@ -816,23 +816,29 @@ class OpenApiDocsTest extends TestCase
         $schemas = $this->openApiDocument()['components']['schemas'];
         $menuSchema = $schemas['MenuResource'];
 
-        $this->assertSame(['permission_ids', 'permission_names', 'permissions'], array_values(array_intersect(
-            $menuSchema['required'],
-            ['permission_ids', 'permission_names', 'permissions'],
-        )));
-        $this->assertSame(['type' => 'integer', 'format' => 'int64'], $menuSchema['properties']['permission_ids']['items']);
-        $this->assertSame(['type' => 'string'], $menuSchema['properties']['permission_names']['items']);
-        $this->assertSame('#/components/schemas/PermissionResource', $menuSchema['properties']['permissions']['items']['$ref']);
-        $this->assertArrayNotHasKey('seed_key', $menuSchema['properties']);
+        $this->assertContains('permissions', $menuSchema['required']);
+        foreach (['permission_ids', 'permission_names', 'children', 'seed_key'] as $field) {
+            $this->assertArrayNotHasKey($field, $menuSchema['properties']);
+        }
+        $navigation = $schemas['NavigationMenuResource'];
+        $fields = ['id', 'name', 'code', 'type', 'path', 'component', 'icon', 'children'];
+        $this->assertEqualsCanonicalizing($fields, array_keys($navigation['properties']));
+        $this->assertEqualsCanonicalizing($fields, $navigation['required']);
+        $this->assertSame('#/components/schemas/NavigationMenuResource', $navigation['properties']['children']['items']['$ref']);
+        $operations = $this->operationsById($this->openApiDocument());
+        $tree = $operations['admin.menus.tree']['responses']['200']['content']['application/json']['schema'];
+        $this->assertSame('#/components/schemas/NavigationMenuResource', $tree['properties']['data']['items']['$ref']);
+        $this->assertArrayNotHasKey('admin.roles.permissions.update', $operations);
 
-        foreach (['StoreMenuRequest', 'UpdateMenuRequest'] as $schemaName) {
+        foreach (['StoreMenuRequest', 'UpdateMenuRequest', 'StoreRoleRequest', 'UpdateRoleRequest', 'SyncUserRolesRequest'] as $schemaName) {
             $properties = $schemas[$schemaName]['properties'];
-
-            $this->assertArrayHasKey('permission_ids', $properties);
-            $this->assertSame('Distinct permission IDs. Duplicate IDs are rejected.', $properties['permission_ids']['description']);
-            $this->assertArrayNotHasKey('permission_id', $properties);
-            $this->assertArrayNotHasKey('permission_name', $properties);
-            $this->assertArrayNotHasKey('seed_key', $properties);
+            $key = $schemaName === 'SyncUserRolesRequest' ? 'role_ids' : 'permission_ids';
+            $this->assertFalse($schemas[$schemaName]['additionalProperties']);
+            $this->assertTrue($properties[$key]['uniqueItems']);
+            $this->assertSame('integer', $properties[$key]['items']['type']);
+            foreach (['permission_id', 'permission_name', 'permissions', 'roles', 'seed_key'] as $removed) {
+                $this->assertArrayNotHasKey($removed, $properties);
+            }
         }
     }
 
@@ -895,6 +901,7 @@ class OpenApiDocsTest extends TestCase
             'created_at',
             'updated_at',
         ], $memberSchema['required']);
+        $this->assertSame(['string', 'null'], $memberSchema['properties']['name']['type']);
         $this->assertSame($memberSchema['required'], array_keys($memberSchema['properties']));
         foreach (['created_at', 'updated_at'] as $field) {
             $this->assertSame(['type' => ['string', 'null']], $memberSchema['properties'][$field]);
@@ -1132,11 +1139,15 @@ class OpenApiDocsTest extends TestCase
         $document = $this->openApiDocument();
         $operations = $this->operationsById($document);
 
-        foreach (['admin.files.index', 'admin.files.store', 'admin.files.update', 'admin.files.destroy', 'admin.files.by-url.update', 'admin.files.by-url.destroy', 'admin.file-directories.index', 'admin.file-directories.store', 'admin.file-directories.destroy'] as $operationId) {
+        foreach (['admin.files.index', 'admin.files.store', 'admin.files.update', 'admin.files.destroy', 'admin.file-directories.index', 'admin.file-directories.store', 'admin.file-directories.destroy'] as $operationId) {
             $this->assertArrayHasKey($operationId, $operations);
         }
 
+        $this->assertArrayNotHasKey(ApiRouting::adminPath('/files/by-url'), $document['paths']);
+        $this->assertArrayNotHasKey('type', $parameters);
         $typeFilter = collect($operations['admin.files.index']['parameters'])->firstWhere('name', 'types[]');
+        $this->assertTrue($typeFilter['schema']['uniqueItems']);
+        $this->assertSame(1, $typeFilter['schema']['minItems']);
         $this->assertFalse($typeFilter['required'] ?? false);
         $this->assertSame('array', $typeFilter['schema']['type']);
         $this->assertArrayNotHasKey('enum', $typeFilter['schema']);
@@ -1189,10 +1200,11 @@ class OpenApiDocsTest extends TestCase
                 $this->assertArrayNotHasKey('readOnly', $property, $field);
             }
         }
-        foreach (['StoreFileRequest', 'UpdateFileRequest', 'UpdateFileByUrlRequest'] as $schemaName) {
+        foreach (['StoreFileRequest', 'UpdateFileRequest'] as $schemaName) {
             $this->assertArrayNotHasKey('readOnly', $document['components']['schemas'][$schemaName]['properties']['directory_id']);
         }
-        $this->assertArrayNotHasKey('readOnly', $document['components']['schemas']['UpdateFileByUrlRequest']['properties']['url']);
+        $this->assertArrayNotHasKey('UpdateFileByUrlRequest', $document['components']['schemas']);
+        $this->assertArrayNotHasKey('DeleteFileByUrlRequest', $document['components']['schemas']);
         $this->assertSame(app(FileUploadPolicy::class)->types(), $fileSchema['properties']['type']['enum']);
         $this->assertSame(['image', 'document', 'video', 'audio', 'other'], $fileSchema['properties']['type']['enum']);
         $this->assertSame(['pending', 'ready', 'failed'], $fileSchema['properties']['status']['enum']);

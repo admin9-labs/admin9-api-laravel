@@ -2,10 +2,10 @@
 
 namespace Tests\Integration\MySql;
 
-use App\Http\Requests\Admin\UpdateMenuRequest;
 use App\Models\Menu;
 use App\Models\Permission;
 use App\Models\User;
+use App\Support\Admin\MenuHierarchyValidator;
 use App\Support\Admin\ReservedAdminRole;
 use App\Support\ApiRouting;
 use Database\Seeders\AdminAuditLogMenuSeeder;
@@ -88,11 +88,18 @@ class AdminSuperAdminConcurrencyTest extends TestCase
         $token = $this->tokenFor($manager);
 
         foreach (['SUPER-ADMIN', 'SYSTEM-ADMIN', 'súper-admin'] as $roleName) {
+            $role = Role::query()->where('guard_name', 'admin')->where('name', $roleName)->firstOrFail();
             $this->putJson(ApiRouting::path("/admin/users/{$target->id}/roles"), [
-                'roles' => [$roleName],
+                'role_ids' => [$role->id],
             ], ['Authorization' => 'Bearer '.$token])
                 ->assertUnprocessable()
-                ->assertJsonValidationErrors('roles');
+                ->assertJsonValidationErrors('role_ids');
+
+            $this->putJson(ApiRouting::path("/admin/users/{$target->id}/roles"), [
+                'role_ids' => [$roleName],
+            ], ['Authorization' => 'Bearer '.$token])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('role_ids.0');
 
             $this->assertFalse($target->refresh()->roles()->exists());
         }
@@ -141,8 +148,8 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 scenario: "role-round-{$round}",
                 targetIds: [$firstSuperAdmin->id, $secondSuperAdmin->id],
                 requests: [
-                    $this->request('PUT', ApiRouting::path("/admin/users/{$secondSuperAdmin->id}/roles"), $firstToken, ['roles' => []]),
-                    $this->request('PUT', ApiRouting::path("/admin/users/{$firstSuperAdmin->id}/roles"), $secondToken, ['roles' => []]),
+                    $this->request('PUT', ApiRouting::path("/admin/users/{$secondSuperAdmin->id}/roles"), $firstToken, ['role_ids' => []]),
+                    $this->request('PUT', ApiRouting::path("/admin/users/{$firstSuperAdmin->id}/roles"), $secondToken, ['role_ids' => []]),
                 ],
             );
 
@@ -175,7 +182,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 token: $token,
                 roleRequest: $this->request('POST', ApiRouting::path('/admin/roles'), $token, [
                     'name' => $roleName,
-                    'permissions' => [$permission->name],
+                    'permission_ids' => [$permission->id],
                 ]),
                 directUser: $directUser,
             );
@@ -213,11 +220,11 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 scenario: "role-sync-round-{$round}",
                 targetIds: [$manager->id],
                 requests: [
-                    $this->request('PUT', ApiRouting::path("/admin/roles/{$role->id}/permissions"), $token, [
-                        'permissions' => [$firstPermission->name],
+                    $this->request('PATCH', ApiRouting::path("/admin/roles/{$role->id}"), $token, [
+                        'permission_ids' => [$firstPermission->id],
                     ]),
-                    $this->request('PUT', ApiRouting::path("/admin/roles/{$role->id}/permissions"), $token, [
-                        'permissions' => [$secondPermission->name],
+                    $this->request('PATCH', ApiRouting::path("/admin/roles/{$role->id}"), $token, [
+                        'permission_ids' => [$secondPermission->id],
                     ]),
                 ],
                 role: $role,
@@ -230,29 +237,32 @@ class AdminSuperAdminConcurrencyTest extends TestCase
         }
     }
 
-    public function test_role_writes_resolve_permissions_using_database_name_comparison(): void
+    public function test_role_writes_use_ids_even_when_permission_names_match_under_database_collation(): void
     {
         $this->resetDatabase();
         $this->createPermission('system.role.create');
         $this->createPermission('system.role.update');
         $permission = $this->createPermission('dynamic.canonical.view');
+        $memberPermission = $this->createPermission('DYNAMIC.CANONICAL.VIEW', guardName: 'member');
         $manager = User::factory()->create();
         $manager->givePermissionTo(['system.role.create', 'system.role.update']);
         $headers = ['Authorization' => 'Bearer '.$this->tokenFor($manager)];
 
         $created = $this->postJson(ApiRouting::path('/admin/roles'), [
             'name' => 'canonical-permission-role',
-            'permissions' => ['DYNAMIC.CANONICAL.VIEW'],
+            'permission_ids' => [$permission->id],
         ], $headers)->assertOk()->assertJsonPath('data.permissions.0.name', $permission->name);
         $roleId = $created->json('data.id');
 
-        $this->putJson(ApiRouting::path("/admin/roles/{$roleId}/permissions"), [
-            'permissions' => ['DYNAMIC.CANONICAL.VIEW'],
-        ], $headers)->assertOk()->assertJsonPath('data.permissions.0.name', $permission->name);
+        $this->patchJson(ApiRouting::path("/admin/roles/{$roleId}"), [
+            'permission_ids' => [$memberPermission->id],
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permission_ids');
 
         $this->patchJson(ApiRouting::path("/admin/roles/{$roleId}"), [
-            'permissions' => ['DYNAMIC.CANONICAL.VIEW'],
-        ], $headers)->assertOk()->assertJsonPath('data.permissions.0.name', $permission->name);
+            'permission_ids' => ['DYNAMIC.CANONICAL.VIEW'],
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permission_ids.0');
+        $this->assertDatabaseHas('role_has_permissions', ['role_id' => $roleId, 'permission_id' => $permission->id]);
+        $this->assertDatabaseMissing('role_has_permissions', ['role_id' => $roleId, 'permission_id' => $memberPermission->id]);
     }
 
     public function test_permission_deletion_serializes_concurrent_role_update(): void
@@ -279,7 +289,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 token: $token,
                 roleRequest: $this->request('PATCH', ApiRouting::path("/admin/roles/{$role->id}"), $token, [
                     'name' => $updatedRoleName,
-                    'permissions' => [$permission->name],
+                    'permission_ids' => [$permission->id],
                 ]),
                 directUser: $directUser,
             );
@@ -332,10 +342,10 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 permission: $permission,
                 token: $token,
                 roleRequest: $this->request(
-                    'PUT',
-                    ApiRouting::path("/admin/roles/{$role->id}/permissions"),
+                    'PATCH',
+                    ApiRouting::path("/admin/roles/{$role->id}"),
                     $token,
-                    ['permissions' => [$permission->name]],
+                    ['permission_ids' => [$permission->id]],
                 ),
                 directUser: $directUser,
             );
@@ -392,12 +402,12 @@ class AdminSuperAdminConcurrencyTest extends TestCase
 
             $this->assertSerializedOutcome(
                 $results,
-                strtolower(UpdateMenuRequest::DESCENDANT_PARENT_MESSAGE),
+                strtolower(MenuHierarchyValidator::DESCENDANT_PARENT_MESSAGE),
             );
             $rejection = collect($results)->firstWhere('status', 422);
             $this->assertIsArray($rejection);
             $this->assertContains(
-                UpdateMenuRequest::DESCENDANT_PARENT_MESSAGE,
+                MenuHierarchyValidator::DESCENDANT_PARENT_MESSAGE,
                 $rejection['body']['errors']['parent_id'] ?? [],
             );
 
@@ -659,7 +669,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
             $roleWriteResult['body']['message'] ?? null,
             $resultDiagnostics,
         );
-        $this->assertSame([$roleWriteResult['body']['message']], $roleWriteResult['body']['errors']['permissions'] ?? null, $resultDiagnostics);
+        $this->assertSame([$roleWriteResult['body']['message']], $roleWriteResult['body']['errors']['permission_ids'] ?? null, $resultDiagnostics);
         $this->assertSame(409, $directAssignmentResult['status'], $resultDiagnostics);
         $this->assertFalse($directAssignmentResult['body']['success'] ?? true, $resultDiagnostics);
         $this->assertSame('23000', $directAssignmentResult['body']['sql_state'] ?? null, $resultDiagnostics);

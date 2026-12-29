@@ -348,8 +348,7 @@ class AdminPermissionManagementTest extends TestCase
             'permission_ids' => [],
         ], ['Authorization' => 'Bearer '.$managerToken])
             ->assertOk()
-            ->assertJsonPath('data.permission_ids', [])
-            ->assertJsonPath('data.permission_names', []);
+            ->assertJsonPath('data.permissions', []);
 
         $this->getJson(ApiRouting::path('/admin/menus/tree'), ['Authorization' => 'Bearer '.$viewerToken])
             ->assertOk()

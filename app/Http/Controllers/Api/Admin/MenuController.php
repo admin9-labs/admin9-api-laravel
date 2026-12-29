@@ -7,6 +7,7 @@ use App\Http\Requests\Admin\StoreMenuRequest;
 use App\Http\Requests\Admin\UpdateMenuRequest;
 use App\Http\Resources\Admin\MenuResource;
 use App\Http\Resources\Admin\MenuResourceCollection;
+use App\Http\Resources\Admin\NavigationMenuResource;
 use App\Models\Menu;
 use App\Models\Permission;
 use App\Support\Admin\AdminPermissionChecker;
@@ -19,6 +20,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Mitoop\Http\Resources\ResourceCollection;
 
 class MenuController extends Controller
 {
@@ -34,14 +36,16 @@ class MenuController extends Controller
     public function index(): MenuResourceCollection
     {
         return new MenuResourceCollection(
-            Menu::query()->with(['children.permissions', 'permissions'])->ordered()->get()
+            Menu::query()->with('permissions')->ordered()->get()
         );
     }
 
     /**
      * Return the complete bounded visible menu tree for admin shell navigation.
+     *
+     * @return ResourceCollection<NavigationMenuResource>
      */
-    public function tree(Request $request): MenuResourceCollection
+    public function tree(Request $request): ResourceCollection
     {
         $menus = Menu::query()
             ->active()
@@ -56,7 +60,7 @@ class MenuController extends Controller
             fn (Menu $menu): bool => $this->canViewMenu($menu, $user)
         );
 
-        return new MenuResourceCollection($this->toTree($filteredMenus));
+        return NavigationMenuResource::collection($this->toTree($filteredMenus));
     }
 
     /**
@@ -70,17 +74,9 @@ class MenuController extends Controller
 
         $menu = DB::transaction(function () use ($validated, $permissionIds): Menu {
             $parentId = $validated['parent_id'] ?? null;
-            $parent = $parentId === null
-                ? null
-                : Menu::query()->whereKey($parentId)->lockForUpdate()->first();
-
-            if ($parentId !== null && ! $parent instanceof Menu) {
-                throw ValidationException::withMessages([
-                    'parent_id' => [__('validation.exists', ['attribute' => 'parent id'])],
-                ]);
-            }
-
-            $snapshot = $parent instanceof Menu ? $this->menuSnapshot(collect([$parent])) : [];
+            $snapshot = $parentId === null
+                ? []
+                : $this->menuSnapshot(Menu::query()->whereKey($parentId)->lockForUpdate()->get(['id', 'parent_id', 'type']));
             $this->assertValidHierarchy(
                 $snapshot,
                 null,
@@ -99,7 +95,7 @@ class MenuController extends Controller
             return $menu;
         });
 
-        return MenuResource::make($menu->load('children.permissions'));
+        return MenuResource::make($menu);
     }
 
     /**
@@ -107,7 +103,7 @@ class MenuController extends Controller
      */
     public function show(Menu $menu): MenuResource
     {
-        return MenuResource::make($menu->load(['children.permissions', 'permissions']));
+        return MenuResource::make($menu->load('permissions'));
     }
 
     /**
@@ -116,11 +112,10 @@ class MenuController extends Controller
     public function update(UpdateMenuRequest $request, Menu $menu): MenuResource
     {
         $validated = $request->validated();
-        $shouldSyncPermissions = $request->exists('permission_ids');
-        /** @var array<int, int> $permissionIds */
-        $permissionIds = Arr::pull($validated, 'permission_ids', []);
+        /** @var list<int>|null $permissionIds */
+        $permissionIds = Arr::pull($validated, 'permission_ids');
 
-        $menu = DB::transaction(function () use ($menu, $permissionIds, $shouldSyncPermissions, $validated): Menu {
+        $menu = DB::transaction(function () use ($menu, $permissionIds, $validated): Menu {
             if (array_key_exists('parent_id', $validated) || array_key_exists('type', $validated)) {
                 $lockedMenus = $this->lockMenuGraph();
                 $snapshot = $this->menuSnapshot($lockedMenus);
@@ -144,11 +139,11 @@ class MenuController extends Controller
                 $menu = Menu::query()->whereKey($menu->getKey())->lockForUpdate()->firstOrFail();
             }
 
-            $menu->load('permissions');
-            $oldPermissions = $this->permissionAuditSnapshot($menu);
             $menu->update($validated);
+            $menu->load('permissions');
 
-            if ($shouldSyncPermissions) {
+            if ($permissionIds !== null) {
+                $oldPermissions = $this->permissionAuditSnapshot($menu);
                 $this->syncPermissions($menu, $permissionIds);
                 $menu->load('permissions');
 
@@ -157,7 +152,7 @@ class MenuController extends Controller
                 }
             }
 
-            return $menu->refresh()->load(['children.permissions', 'permissions']);
+            return $menu;
         }, 5);
 
         return MenuResource::make($menu);
@@ -230,6 +225,12 @@ class MenuController extends Controller
      */
     private function assertValidHierarchy(array $menusById, ?int $menuId, string $type, ?int $parentId): void
     {
+        if ($parentId !== null && ! isset($menusById[$parentId])) {
+            throw ValidationException::withMessages([
+                'parent_id' => [__('validation.exists', ['attribute' => 'parent id'])],
+            ]);
+        }
+
         $errors = $this->hierarchyValidator->errors($menusById, $menuId, $type, $parentId);
 
         if ($errors !== []) {

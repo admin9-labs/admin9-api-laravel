@@ -12,13 +12,16 @@ use App\Http\Requests\Admin\StoreDictionaryItemRequest;
 use App\Http\Requests\Admin\StoreFileRequest;
 use App\Http\Requests\Admin\StoreMemberRequest;
 use App\Http\Requests\Admin\StoreMenuRequest;
+use App\Http\Requests\Admin\StoreRoleRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
+use App\Http\Requests\Admin\SyncUserRolesRequest;
 use App\Http\Requests\Admin\UpdateBasicSystemSettingsRequest;
 use App\Http\Requests\Admin\UpdateBrandingSystemSettingsRequest;
 use App\Http\Requests\Admin\UpdateDictionaryItemRequest;
 use App\Http\Requests\Admin\UpdateMemberRequest;
 use App\Http\Requests\Admin\UpdateMemberStatusRequest;
 use App\Http\Requests\Admin\UpdateMenuRequest;
+use App\Http\Requests\Admin\UpdateRoleRequest;
 use App\Http\Requests\Auth\ChangePasswordRequest;
 use App\Http\Resources\Admin\ActivityLogResource;
 use App\Http\Resources\Admin\DictionaryItemResource;
@@ -28,6 +31,7 @@ use App\Http\Resources\Admin\FileResource;
 use App\Http\Resources\Admin\LoginLogResource;
 use App\Http\Resources\Admin\MemberResource;
 use App\Http\Resources\Admin\MenuResource;
+use App\Http\Resources\Admin\NavigationMenuResource;
 use App\Http\Resources\Admin\PermissionResource;
 use App\Http\Resources\Admin\RoleResource;
 use App\Http\Resources\Admin\SystemConfigResource;
@@ -375,50 +379,55 @@ class AdminApiOpenApiContract
                 continue;
             }
 
-            $object = $this->objectSchema($document, $requestClass)->clone();
-            $closedObject = (new ClosedObjectType)->addProperties($object);
-            $closedObject->properties = $object->properties;
-            $closedObject->required = $object->required;
-            $this->schema($document, $requestClass)->type = $closedObject;
+            $this->closeRequestSchema($document, $requestClass);
         }
+    }
+
+    /** @param class-string $requestClass */
+    private function closeRequestSchema(OpenApi $document, string $requestClass): void
+    {
+        $object = $this->objectSchema($document, $requestClass);
+        $closedObject = new ClosedObjectType;
+        $closedObject->properties = $object->properties;
+        $closedObject->required = $object->required;
+        $this->schema($document, $requestClass)->type = $closedObject;
     }
 
     private function normalizeMenuSchemas(OpenApi $document): void
     {
+        if ($this->hasSchema($document, NavigationMenuResource::class)) {
+            $this->objectSchema($document, NavigationMenuResource::class)
+                ->addProperty('id', (new ReadOnlyIntegerType)->format('int64'))
+                ->addRequired(['children']);
+        }
+
         if ($this->hasSchema($document, MenuResource::class)) {
             $menuSchema = $this->objectSchema($document, MenuResource::class);
             $menuSchema
                 ->addProperty('id', (new ReadOnlyIntegerType)->format('int64'))
                 ->addProperty('parent_id', (new IntegerType)->format('int64')->nullable(true))
-                ->addProperty('permission_ids', (new ArrayType)->setItems((new IntegerType)->format('int64')))
-                ->addProperty('permission_names', (new ArrayType)->setItems(new StringType))
-                ->addRequired(['permission_ids', 'permission_names', 'permissions']);
-
-            if ($this->hasSchema($document, PermissionResource::class)) {
-                $menuSchema->addProperty(
-                    'permissions',
-                    (new ArrayType)->setItems($document->components->getSchemaReference(
-                        $this->schemaComponentName($document, PermissionResource::class),
-                    )),
-                );
-            }
+                ->addProperty('permissions', (new ArrayType)->setItems(
+                    (new ObjectType)
+                        ->addProperty('id', (new IntegerType)->format('int64'))
+                        ->addProperty('name', new StringType)
+                        ->addProperty('display_name', (new StringType)->nullable(true))
+                        ->addProperty('is_active', new BooleanType)
+                        ->setRequired(['id', 'name', 'display_name', 'is_active'])
+                ))
+                ->addRequired(['permissions']);
         }
 
-        foreach ([StoreMenuRequest::class, UpdateMenuRequest::class] as $schemaClass) {
+        foreach ([StoreMenuRequest::class, UpdateMenuRequest::class, StoreRoleRequest::class, UpdateRoleRequest::class, SyncUserRolesRequest::class] as $schemaClass) {
             if (! $this->hasSchema($document, $schemaClass)) {
                 continue;
             }
 
-            $requestSchema = $this->objectSchema($document, $schemaClass);
-            $requestSchema->addProperty(
-                'permission_ids',
-                (new ArrayType)->setItems((new IntegerType)->format('int64'))
-                    ->setDescription('Distinct permission IDs. Duplicate IDs are rejected.'),
+            $attribute = $schemaClass === SyncUserRolesRequest::class ? 'role_ids' : 'permission_ids';
+            $this->objectSchema($document, $schemaClass)->addProperty(
+                $attribute,
+                (new ArrayType)->setUniqueItems(true)->setItems((new IntegerType)->format('int64')->setMin(1)),
             );
-            unset(
-                $requestSchema->properties['permission_id'],
-                $requestSchema->properties['permission_name'],
-            );
+            $this->closeRequestSchema($document, $schemaClass);
         }
     }
 
@@ -434,7 +443,7 @@ class AdminApiOpenApiContract
             $memberComponent->type = $memberComponent->type->clone();
             $memberComponent->type
                 ->addProperty('id', (new ReadOnlyIntegerType)->format('int64'))
-                ->addProperty('name', new StringType)
+                ->addProperty('name', (new StringType)->nullable(true))
                 ->addProperty('email', (new StringType)->format('email')->nullable(true))
                 ->addProperty('mobile', (new StringType)->nullable(true))
                 ->addProperty('is_active', new BooleanType)
@@ -531,6 +540,9 @@ class AdminApiOpenApiContract
                         ->setDescription($this->fileUploadPolicy->openApiDescription()),
                 )
                 ->addRequired(['file']);
+            $storeFileSchema->addProperty('allowed_types', (new ArrayType)
+                ->setUniqueItems(true)->setMin(1)->setMax(count($this->fileUploadPolicy->types()))
+                ->setItems((new StringType)->enum($this->fileUploadPolicy->types())));
             unset($storeFileSchema->properties['type']);
         }
     }
@@ -566,59 +578,20 @@ class AdminApiOpenApiContract
     /**
      * @param  class-string  $schemaClass
      */
-    private function schemaComponentName(OpenApi $document, string $schemaClass): string
+    private function schemaComponentName(OpenApi $document, string $schemaClass): ?string
     {
-        if (array_key_exists($schemaClass, $document->components->schemas)) {
-            return $schemaClass;
+        foreach ([$schemaClass, str_replace('\\', '.', $schemaClass), class_basename($schemaClass)] as $name) {
+            if (isset($document->components->schemas[$name])) {
+                return $name;
+            }
         }
 
-        $dotNotationClass = str_replace('\\', '.', $schemaClass);
-
-        if (array_key_exists($dotNotationClass, $document->components->schemas)) {
-            return $dotNotationClass;
-        }
-
-        $schemaName = class_basename($schemaClass);
-
-        if (array_key_exists($schemaName, $document->components->schemas)) {
-            return $schemaName;
-        }
-
-        $matchingComponentNames = collect(array_keys($document->components->schemas))
-            ->filter(fn (string $componentName): bool => str_contains(
-                class_basename($componentName),
-                $schemaName,
-            ))
-            ->values();
-
-        if ($matchingComponentNames->count() !== 1) {
-            throw new LogicException(sprintf('Expected one Scramble schema component for [%s].', $schemaClass));
-        }
-
-        return $matchingComponentNames->first();
+        return null;
     }
 
-    /**
-     * @param  class-string  $schemaClass
-     */
+    /** @param class-string $schemaClass */
     private function hasSchema(OpenApi $document, string $schemaClass): bool
     {
-        $schemaName = class_basename($schemaClass);
-
-        if (array_key_exists($schemaClass, $document->components->schemas)
-            || array_key_exists(str_replace('\\', '.', $schemaClass), $document->components->schemas)) {
-            return true;
-        }
-
-        if (array_key_exists($schemaName, $document->components->schemas)) {
-            return true;
-        }
-
-        return collect(array_keys($document->components->schemas))
-            ->filter(fn (string $componentName): bool => str_contains(
-                class_basename($componentName),
-                $schemaName,
-            ))
-            ->count() === 1;
+        return $this->schemaComponentName($document, $schemaClass) !== null;
     }
 }

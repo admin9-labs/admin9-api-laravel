@@ -90,7 +90,7 @@ final class ApiErrorOpenApiContract
                     $responseCodes[] = Response::HTTP_UNPROCESSABLE_ENTITY;
                 }
 
-                if ($conflictingDeletion || in_array($route->getName(), ['admin.roles.update', 'admin.roles.permissions.update'], true)) {
+                if ($conflictingDeletion || $route->getName() === 'admin.roles.update') {
                     $responseCodes[] = Response::HTTP_CONFLICT;
                 }
 
@@ -114,13 +114,10 @@ final class ApiErrorOpenApiContract
                     $this->replaceResponse($operation, $responseCode, $responseReferences[$responseCode]);
                 }
 
-                if (in_array($route->getName(), ['admin.files.by-url.update', 'admin.files.by-url.destroy'], true)) {
-                    $this->replaceResponse($operation, Response::HTTP_NOT_FOUND, $responseReferences[Response::HTTP_NOT_FOUND]);
-                }
                 if ($route->getName() === 'admin.file-directories.destroy') {
                     $this->replaceResponse($operation, Response::HTTP_CONFLICT, $fileDirectoryConflictReference);
                 }
-                if (in_array($route->getName(), ['admin.files.destroy', 'admin.files.by-url.destroy'], true)) {
+                if ($route->getName() === 'admin.files.destroy') {
                     $this->replaceResponse($operation, Response::HTTP_SERVICE_UNAVAILABLE, $fileDeleteFailedReference);
                 }
 

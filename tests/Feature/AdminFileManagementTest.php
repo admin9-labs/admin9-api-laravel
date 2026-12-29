@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -179,6 +180,50 @@ class AdminFileManagementTest extends TestCase
 
         $this->assertSame([], Storage::disk('public')->allFiles('files'));
         $this->assertSame(0, File::query()->count());
+    }
+
+    public function test_damaged_upload_returns_422_for_file_before_checking_a_missing_directory(): void
+    {
+        $disk = Storage::fake('public');
+        $headers = $this->authorizationHeader($this->managerTokenFor(['system.file.create']));
+
+        $this->post(ApiRouting::path('/admin/files'), [
+            'file' => $this->uploadedFile('corrupt.pdf', '%PDF-1.4 broken'),
+            'directory_id' => 999999,
+        ], $headers + ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('file')
+            ->assertJsonMissingValidationErrors('directory_id');
+
+        $this->assertDatabaseCount('files', 0);
+        $this->assertSame([], $disk->allFiles());
+        $this->assertSame(0, Activity::query()->where('event', 'file_uploaded')->count());
+    }
+
+    public function test_direct_upload_rejects_damaged_files_and_disallowed_types_before_writing(): void
+    {
+        $disk = Storage::fake('public');
+        $actor = User::factory()->create();
+        $store = $this->app->make(StoreFile::class);
+        $image = UploadedFile::fake()->image('cover.png');
+        $partial = new UploadedFile($image->getPathname(), 'partial.png', error: UPLOAD_ERR_PARTIAL, test: true);
+
+        foreach ([
+            [$this->uploadedFile('corrupt.pdf', '%PDF-1.4 broken'), null],
+            [$partial, ['image']],
+            [$image, ['video']],
+        ] as [$file, $allowedTypes]) {
+            try {
+                $store->handle($file, $actor, allowedTypes: $allowedTypes);
+                $this->fail('The upload should have been rejected for '.$file->getClientOriginalName());
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('file', $exception->errors());
+            }
+        }
+
+        $this->assertDatabaseCount('files', 0);
+        $this->assertSame([], $disk->allFiles());
+        $this->assertSame(0, Activity::query()->where('event', 'file_uploaded')->count());
     }
 
     public function test_upload_rejects_client_supplied_type(): void
