@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Menu;
 use App\Models\User;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -53,11 +54,13 @@ class QueryLoggingTest extends TestCase
         $marker = 'synthetic-only-credential-marker';
 
         DB::table('users')->insert(['name' => 'Test', 'email' => 'probe@example.test', 'password' => $marker]);
+        Menu::factory()->create(['path' => 'https://example.test/?token='.$marker]);
         foreach (['members', 'login_logs', 'member_auth_sessions', 'member_token_refreshes', 'system_configs', 'activity_log', 'sessions', 'password_reset_tokens'] as $table) {
             DB::table($table)->whereRaw('? = ?', [$marker, 'never'])->exists();
         }
         DB::table('dictionary_items')->where('code', 'allowed-probe')->exists();
 
+        $this->assertFalse(str_contains(collect($handler->getRecords())->pluck('message')->implode(' '), $marker));
         $this->assertCount(1, $handler->getRecords());
         $this->assertStringContainsString('allowed-probe', $handler->getRecords()[0]->message);
     }

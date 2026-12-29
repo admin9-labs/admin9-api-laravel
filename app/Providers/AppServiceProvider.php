@@ -35,6 +35,18 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(ResponderConfig::class, ApiResponderConfig::class);
+
+        config(['logging.query.excluded_tables' => array_values(array_unique([
+            ...config('logging.query.excluded_tables'),
+            config('activitylog.table_name'),
+            config('cache.stores.database.table'),
+            config('cache.stores.database.lock_table'),
+            config('session.table'),
+            config('auth.passwords.users.table'),
+            config('queue.connections.database.table'),
+            config('queue.batching.table'),
+            config('queue.failed.table'),
+        ]))]);
     }
 
     /**
