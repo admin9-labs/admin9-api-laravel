@@ -4,13 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-`admin9-api-laravel` is an **API-first** Laravel 13 / PHP 8.3 backend (the `admin9` product's API). It is not a full-stack app — there are no Blade controllers or session-based auth flows of note. The stack is tuned for serving JSON: a unified response layer, per-request tracing, and a swapped exception handler. Default DB is SQLite; MySQL/MariaDB/Postgres configs are present and ready.
+`admin9-api-laravel` is an **API-first** Laravel 13 / PHP 8.3 backend for Admin9. It uses a unified JSON response layer, request tracing and Laravel exception rendering. SQLite is the default database. MySQL, MariaDB and PostgreSQL configurations are also available.
 
 ## Commands
 
 ```bash
-composer setup      # Full bootstrap: install, .env, key, migrate, npm install + build
-composer dev        # Concurrent: php artisan serve + queue:listen + pail (logs) + vite (all --kill-others)
+composer setup      # Local dependencies, missing keys, migrations, storage link, npm ci and build
+composer dev        # serve, queue:listen, schedule:work, pail and Vite
 composer test       # Clears config then runs `php artisan test` (PHPUnit, in-memory SQLite)
 
 # Single test
@@ -33,56 +33,40 @@ Tests run on **PHPUnit** (not Pest) against in-memory SQLite (`DB_DATABASE=:memo
 
 ### Unified JSON response contract (mitoop/laravel-api-response)
 
-All API responses go through `Mitoop\Http\JsonResponder`. The base `App\Http\Controllers\Controller` applies the `RespondsWithJson` trait, so controllers call `$this->success(...)`, `$this->error(...)`, `$this->deny(...)` directly — do not `return response()->json(...)`.
+Return Mitoop resources directly for entities and collections. The base `App\Http\Controllers\Controller` uses `RespondsWithJson` for composite payloads and messages. Keep single entities directly under `data`.
 
-Response envelope (HTTP status is **always 200**, the real status lives in the JSON `code`):
+Success uses HTTP 200 and `code` 0. API failures use the corresponding HTTP status and numeric `code`, an empty `data` object and an `errors` object. Some cases also include a documented `error_code`.
 
-```json
-// success
-{ "success": true,  "code": 0,   "message": "...", "data": {...}, "request_id": "uuid" }
-// error (e.g. 404, validation) — `errors` present only on ValidationException
+```jsonl
+{ "success": true,  "code": 0,   "message": "ok", "data": { "id": 1 }, "request_id": "uuid" }
 { "success": false, "code": 404, "message": "...", "data": {}, "errors": {}, "request_id": "uuid" }
-// deny (auth) — code is -1
-{ "success": false, "code": -1,  "message": "Unauthenticated", "data": {}, "errors": {}, "request_id": "uuid" }
+{ "success": false, "code": 401, "message": "Unauthenticated", "data": {}, "errors": {}, "request_id": "uuid" }
 ```
 
-Paginated success payloads add a `meta` block: page-based gives `{pagination:'page', page, page_size, has_more, total}`; cursor-based gives `{pagination:'cursor', next_cursor, page_size, has_more}`.
+Page-based lists return `meta` with `pagination`, `page`, `page_size` and `has_more`. Length-aware pagination includes `total`. Cursor pagination uses `next_cursor` in place of `page`.
 
-### Exception handling is replaced, not extended
+### Exception handling
 
-`App\Providers\AppServiceProvider` binds `ExceptionHandler::class => Mitoop\Http\Exceptions\Handler::class` as a singleton — Laravel's own handler is swapped out, not subclassed. Exception → JSON mapping (in the Mitoop handler):
+Laravel's `withExceptions` callback in `bootstrap/app.php` renders errors through the Mitoop responder. Keep API exception rendering centralized there.
 
-- `ClientSafeException` → `error()` with its message + code (the only exception whose message is safe to expose to clients — throw this for expected business errors).
-- `AuthenticationException` → `deny('Unauthenticated')`.
-- `ValidationException` → first flattened error message + full `errors` bag.
-- `HttpException` (incl. `ModelNotFoundException` mapped to 404) → message + status code in `code`.
-- Other throwables → generic message unless `APP_DEBUG`, which adds `class/code/message/file` to `errors`.
-
-In `bootstrap/app.php`, `shouldRenderJsonWhen` forces JSON rendering for `api/*` requests. Don't add a second error-rendering path — extend via `ClientSafeException` or the existing Mitoop handler.
+- `AuthenticationException` returns 401 with `Unauthenticated`.
+- Use `ValidationException::withMessages()` for field errors (422). The first message becomes `message` and `errors` retains the field messages.
+- Use `abort(409, ...)` for a state conflict. `ApiResponseGenerator::fromHttpException()` preserves the HTTP status, message and headers, so expose only safe messages.
+- Unexpected failures return 500 with a generic message.
 
 ### Request tracing (AddContext middleware)
 
-`App\Http\Middleware\AddContext` is registered as a **global** middleware (in `bootstrap/app.php`) specifically so that **unmatched `api/*` routes (404s) still get a `request_id`**. For every `api/*` request it:
-
-1. Generates a UUID7 `request_id`.
-2. Stores it in Laravel `Context` (`request_id`, `url`) — so it flows into logs and queued jobs.
-3. Pushes `extra: ['request_id' => ...]` into the JsonResponder, merging `request_id` into every API JSON body.
-4. Sets the `X-Request-Id` response header.
-
-Web (`/` non-api) responses are intentionally left untouched. The exception `respond()` hook re-applies `X-Request-Id` to error responses too. The contract is covered by `tests/Feature/AddContextTest.php`.
+The global `AddContext` middleware uses `ApiRouting::matches()` for API requests, including unmatched paths. It stores a UUIDv7 `request_id`, method and path in Laravel `Context`, sets `X-Request-Id` and clears the context after the request. `ApiResponderConfig` includes the same ID in the JSON body. See `tests/Feature/AddContextTest.php`.
 
 ### Models use the HasModelDefaults trait
 
-`App\Models\Traits\HasModelDefaults` sets two project-wide conventions — **every new Eloquent model should `use` it**:
-
-- `serializeDate()` → `Y-m-d H:i:s` (deterministic serialization, no timezone/ISO-8601 drift).
-- `getPerPage()` → page size driven by the `?page_size` query param, clamped to 1–100, default 15. Don't override `$perPage`; let the trait handle pagination sizing.
+`App\Models\Traits\HasModelDefaults` serializes dates as `Y-m-d H:i:s`. Keep HTTP pagination in `ListPaginatedRequest` or a subclass. Call `paginate(...$request->pagination())` with validated `page` and `page_size` (1–100, default 15).
 
 Models configure fillable/hidden via PHP 8.3 attributes (`#[Fillable([...])]`, `#[Hidden([...])]`) and casts via the `casts()` method — see `App\Models\User` as the reference.
 
 ### Routing
 
-`bootstrap/app.php` loads **two** API route files under the `api` stack: `routes/api.php` (wrapped in `throttle:30,1`) and `routes/admin.php` (prefix `/admin`). Add admin-facing endpoints to `admin.php`, public/external ones to `api.php`. `routes/web.php` and `routes/console.php` are essentially empty stubs.
+`bootstrap/app.php` loads `routes/api.php` and `routes/admin.php` under the `api` middleware stack with independent domains and prefixes. The defaults are `/api` and `/api/admin`. Use named routes and the correct guard. The `admin.` route name prefix also selects the administrator OpenAPI document. Register scheduled work in `routes/console.php` alongside queue maintenance, file deletion recovery and member session pruning.
 
 ## Conventions
 
