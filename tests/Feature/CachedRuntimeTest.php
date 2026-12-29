@@ -93,6 +93,26 @@ class CachedRuntimeTest extends TestCase
         }
     }
 
+    public function test_an_old_cache_without_the_query_exclusion_list_can_boot_clear_and_rebuild(): void
+    {
+        $this->runtimeEnvironment['ENABLE_QUERY_LOG'] = 'true';
+        $this->runtimeEnvironment['ACTIVITY_LOGGER_TABLE_NAME'] = 'custom_audit';
+        $this->artisanProcess(['config:cache']);
+        $path = $this->runtimeEnvironment['APP_CONFIG_CACHE'];
+        $old = require $path;
+        unset($old['logging']['query']['excluded_tables']);
+        file_put_contents($path, '<?php return '.var_export($old, true).';');
+
+        $this->artisanProcess(['about']);
+        $this->artisanProcess(['config:clear']);
+        $this->assertFileDoesNotExist($path);
+        $this->artisanProcess(['config:cache']);
+        $rebuilt = require $path;
+        foreach (['menus', 'users', 'members', 'custom_audit'] as $table) {
+            $this->assertContains($table, $rebuilt['logging']['query']['excluded_tables']);
+        }
+    }
+
     public function test_sql_debug_exclusions_cover_both_configured_and_default_sensitive_tables(): void
     {
         $tables = [

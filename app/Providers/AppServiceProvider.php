@@ -37,7 +37,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(ResponderConfig::class, ApiResponderConfig::class);
 
         config(['logging.query.excluded_tables' => array_values(array_unique([
-            ...config('logging.query.excluded_tables'),
+            ...(config('logging.query.excluded_tables') ?? []),
+            'users', 'members', 'menus', 'member_auth_sessions', 'member_token_refreshes',
+            'login_logs', 'activity_log', 'system_configs', 'password_reset_tokens',
+            'sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs',
             config('activitylog.table_name'),
             config('cache.stores.database.table'),
             config('cache.stores.database.lock_table'),

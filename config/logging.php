@@ -39,11 +39,7 @@ return [
     'query' => [
         'enabled' => env('ENABLE_QUERY_LOG', false),
         'channel' => 'sql',
-        'excluded_tables' => [
-            'users', 'members', 'menus', 'member_auth_sessions', 'member_token_refreshes',
-            'login_logs', 'activity_log', 'system_configs', 'password_reset_tokens',
-            'sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs',
-        ],
+        'excluded_tables' => [],
     ],
 
     'operations' => [
