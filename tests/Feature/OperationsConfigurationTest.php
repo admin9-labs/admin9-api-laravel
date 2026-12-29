@@ -120,6 +120,7 @@ class OperationsConfigurationTest extends TestCase
     {
         return [
             'database' => ['database', null, 'database:reports'],
+            'failover' => ['failover', null, 'failover:reports'],
             'redis' => ['redis', null, 'redis:notifications'],
             'beanstalkd' => ['beanstalkd', null, 'beanstalkd:mail'],
             'sqs' => ['sqs', null, 'sqs:imports'],

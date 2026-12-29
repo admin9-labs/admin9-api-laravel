@@ -132,6 +132,7 @@ $config = [
 
 ];
 
+$config['connections']['failover']['queue'] = $config['connections']['database']['queue'];
 $connection = $config['default'];
 $config['monitor'] = [
     'queues' => env('QUEUE_MONITOR_QUEUES', $connection.':'.($config['connections'][$connection]['queue'] ?? 'default')),
