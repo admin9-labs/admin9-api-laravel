@@ -209,6 +209,23 @@ class AdminMemberManagementTest extends TestCase
         }
     }
 
+    public function test_member_identity_fields_follow_laravel_whitespace_and_empty_string_normalization(): void
+    {
+        $headers = $this->authorizationHeader($this->managerTokenFor(self::PERMISSIONS));
+        $created = $this->postJson(route('admin.members.store'), [
+            'name' => ' Alice ',
+            'email' => ' alice@example.com ',
+            'mobile' => '  ',
+            'password' => 'member-password',
+            'password_confirmation' => 'member-password',
+        ], $headers)->assertOk()->assertJsonPath('data.email', 'alice@example.com')->assertJsonPath('data.mobile', null);
+
+        $this->patchJson(route('admin.members.update', $created->json('data.id')), [
+            'email' => ' ',
+            'mobile' => ' 13800000001 ',
+        ], $headers)->assertOk()->assertJsonPath('data.mobile', '13800000001')->assertJsonPath('data.email', null);
+    }
+
     public function test_member_create_and_update_require_unique_retained_identity(): void
     {
         $existing = Member::factory()->create([

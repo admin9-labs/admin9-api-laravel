@@ -37,10 +37,6 @@ class SystemConfigController extends Controller
      */
     public function store(StoreSystemConfigRequest $request): SystemConfigResource
     {
-        if (SystemSettings::isManagedKey($request->validated('key'))) {
-            throw new ManagedSystemSettingException;
-        }
-
         try {
             $systemConfig = DB::transaction(fn (): SystemConfig => SystemConfig::query()->create($request->validated()));
         } catch (UniqueConstraintViolationException $exception) {
@@ -63,13 +59,6 @@ class SystemConfigController extends Controller
      */
     public function update(UpdateSystemConfigRequest $request, SystemConfig $systemConfig): SystemConfigResource
     {
-        if (
-            SystemSettings::isManagedKey($systemConfig->key)
-            || SystemSettings::isManagedKey($request->validated('key'))
-        ) {
-            throw new ManagedSystemSettingException;
-        }
-
         try {
             $systemConfig = DB::transaction(function () use ($request, $systemConfig): SystemConfig {
                 $systemConfig = SystemConfig::query()->lockForUpdate()->findOrFail($systemConfig->getKey());

@@ -19,25 +19,4 @@ class UpdateBasicSystemSettingsRequest extends EfficientFormRequest
             'icp_filing_number' => ['present', 'nullable', 'string', 'max:100'],
         ];
     }
-
-    protected function prepareForValidation(): void
-    {
-        $normalized = [];
-
-        foreach (['system_name', 'copyright', 'icp_filing_number'] as $field) {
-            if (! $this->exists($field)) {
-                continue;
-            }
-
-            $value = $this->input($field);
-
-            if (is_string($value)) {
-                $value = trim($value);
-            }
-
-            $normalized[$field] = $field !== 'system_name' && $value === '' ? null : $value;
-        }
-
-        $this->merge($normalized);
-    }
 }

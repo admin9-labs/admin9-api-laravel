@@ -68,19 +68,4 @@ class UpdateMemberRequest extends EfficientFormRequest
             },
         ];
     }
-
-    protected function prepareForValidation(): void
-    {
-        $normalized = collect(['email', 'mobile'])
-            ->filter(fn (string $field): bool => $this->exists($field))
-            ->mapWithKeys(function (string $field): array {
-                $value = $this->input($field);
-                $value = is_string($value) ? trim($value) : $value;
-
-                return [$field => $value === '' ? null : $value];
-            })
-            ->all();
-
-        $this->merge($normalized);
-    }
 }

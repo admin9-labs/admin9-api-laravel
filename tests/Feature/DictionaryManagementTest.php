@@ -166,7 +166,8 @@ class DictionaryManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 422)
+            ->assertJsonValidationErrors('code');
 
         $this->assertSame($sourceType->id, $movingItem->refresh()->dictionary_type_id);
     }
