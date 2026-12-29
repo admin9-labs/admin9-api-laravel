@@ -5,10 +5,13 @@ namespace Tests\Feature;
 use App\Models\LoginLog;
 use App\Models\User;
 use App\Support\ApiRouting;
+use Closure;
 use Dotenv\Dotenv;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
@@ -26,14 +29,103 @@ class AdminAuthTest extends TestCase
         $setup = $composer['scripts']['setup'];
 
         $jwtSecretIndex = array_search('@php artisan jwt:secret --always-no', $setup, true);
-        $keyGenerateIndex = array_search('@php artisan key:generate', $setup, true);
+        $keyGenerateIndex = array_search('@php artisan setup:key --no-interaction', $setup, true);
         $migrateIndex = array_search('@php artisan migrate --force', $setup, true);
 
         $this->assertIsInt($jwtSecretIndex);
         $this->assertIsInt($keyGenerateIndex);
+        $this->assertNotContains('@php artisan key:generate', $setup);
         $this->assertIsInt($migrateIndex);
         $this->assertGreaterThan($keyGenerateIndex, $jwtSecretIndex);
         $this->assertLessThan($migrateIndex, $jwtSecretIndex);
+    }
+
+    #[DataProvider('applicationKeyEnvironments')]
+    public function test_setup_generates_only_missing_application_keys(string $contents, ?string $configuredKey): void
+    {
+        $this->withSetupEnvironment($contents, $configuredKey, function (string $path) use ($contents): void {
+            $this->artisan('setup:key')->assertSuccessful();
+            $initialized = File::get($path);
+            $key = Dotenv::parse($initialized)['APP_KEY'];
+            $this->assertStringStartsWith('base64:', $key);
+            $this->assertTrue(Encrypter::supported(base64_decode(substr($key, 7), true), config('app.cipher')));
+            $this->assertStringContainsString('APP_NAME=Admin9', $initialized);
+
+            $this->artisan('setup:key')->assertSuccessful();
+            $this->assertSame($initialized, File::get($path));
+
+            config(['app.key' => $key]);
+            File::put($path, $contents);
+            $this->artisan('setup:key')->assertSuccessful();
+            $this->assertSame($contents, File::get($path));
+        });
+    }
+
+    public static function applicationKeyEnvironments(): array
+    {
+        return [
+            'missing' => ["APP_NAME=Admin9\n", null],
+            'empty' => ["APP_NAME=Admin9\nAPP_KEY=\n", ''],
+            'quoted empty' => ["APP_NAME=Admin9\nAPP_KEY=\"\"\n", ''],
+            'inline comment' => ["APP_NAME=Admin9\r\nAPP_KEY= # local only\r\n", ''],
+            'null' => ["APP_NAME=Admin9\nAPP_KEY=null\n", null],
+            'parenthesized null' => ["APP_NAME=Admin9\nAPP_KEY=(null)\n", null],
+            'empty keyword' => ["APP_NAME=Admin9\nAPP_KEY=empty\n", ''],
+            'parenthesized empty' => ["APP_NAME=Admin9\nAPP_KEY=(empty)\n", ''],
+        ];
+    }
+
+    #[DataProvider('ambiguousApplicationKeyEnvironments')]
+    public function test_setup_refuses_ineffective_app_key_replacements_without_changing_the_file(string $contents): void
+    {
+        $this->withSetupEnvironment($contents, '', function (string $path) use ($contents): void {
+            $this->artisan('setup:key')->assertFailed();
+            $this->assertSame($contents, File::get($path));
+        });
+    }
+
+    public static function ambiguousApplicationKeyEnvironments(): array
+    {
+        return [
+            'duplicate empty keys' => ["APP_KEY=\nAPP_KEY=\n"],
+            'shadowed existing key' => ["APP_KEY=existing\nAPP_KEY=\n"],
+            'assignment inside multiline value' => ["NOTES=\"one\nAPP_KEY=\ntwo\"\nAPP_KEY=\n"],
+        ];
+    }
+
+    #[DataProvider('failedApplicationKeyWrites')]
+    public function test_setup_reports_a_failed_application_key_write(int|false $bytesWritten): void
+    {
+        $this->withSetupEnvironment("APP_KEY=\n", '', function (string $path) use ($bytesWritten): void {
+            File::partialMock()->shouldReceive('put')->once()->andReturn($bytesWritten);
+
+            $this->artisan('setup:key')->assertFailed();
+            $this->assertSame("APP_KEY=\n", File::get($path));
+        });
+    }
+
+    public static function failedApplicationKeyWrites(): array
+    {
+        return ['failed' => [false], 'partial' => [1]];
+    }
+
+    private function withSetupEnvironment(string $contents, ?string $configuredKey, Closure $test): void
+    {
+        $directory = sys_get_temp_dir().'/admin9-key-setup-'.Str::random(12);
+        $path = $directory.'/.env';
+        $originalDirectory = $this->app->environmentPath();
+        $originalFile = $this->app->environmentFile();
+        File::ensureDirectoryExists($directory);
+
+        try {
+            File::put($path, $contents);
+            $this->app->useEnvironmentPath($directory)->loadEnvironmentFrom('.env');
+            config(['app.key' => $configuredKey]);
+            $test($path);
+        } finally {
+            $this->app->useEnvironmentPath($originalDirectory)->loadEnvironmentFrom($originalFile);
+            File::deleteDirectory($directory);
+        }
     }
 
     public function test_jwt_secret_command_generates_and_preserves_the_setup_secret(): void

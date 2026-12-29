@@ -17,6 +17,7 @@ use Dedoc\Scramble\Support\Generator\Operation;
 use Dedoc\Scramble\Support\Generator\SecurityRequirement;
 use Dedoc\Scramble\Support\RouteInfo;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Auth\Access\Authorizable;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route as LaravelRoute;
 use Illuminate\Support\Facades\Auth;
@@ -117,7 +118,11 @@ class AppServiceProvider extends ServiceProvider
             }
         }
 
-        Gate::before(function (User $user, string $ability): ?bool {
+        Gate::before(function (Authorizable $user, string $ability): ?bool {
+            if (! $user instanceof User) {
+                return null;
+            }
+
             $permission = Permission::query()
                 ->where('name', $ability)
                 ->where('guard_name', 'admin')

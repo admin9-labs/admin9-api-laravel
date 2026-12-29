@@ -168,7 +168,7 @@ PHP_SCRIPT;
         $files = new Filesystem;
         $files->makeDirectory($workspace);
         $files->copy(base_path('composer.json'), $workspace.'/composer.json');
-        foreach (['artisan', 'vendor'] as $path) {
+        foreach (['artisan', 'vendor', 'tools'] as $path) {
             $files->link(base_path($path), $workspace.'/'.$path);
         }
         $process = $this->process(['composer', 'docs:api'], [
@@ -190,6 +190,20 @@ PHP_SCRIPT;
             $this->assertSame($contents, file_get_contents($workspace.'/docs/'.$audience.'-api.json'));
             $this->assertSame($contents, file_get_contents(base_path('docs/'.$audience.'-api.json')));
         }
+        $check = $this->process(['composer', 'docs:api:check'], ['DB_DATABASE' => $database]);
+        $check->setWorkingDirectory($workspace);
+        $check->run();
+        $this->assertTrue($check->isSuccessful(), $check->getErrorOutput());
+
+        $files->put($workspace.'/docs/admin-api.json', 'local changes');
+        $files->delete($workspace.'/docs/client-api.json');
+        $check->run();
+        $this->assertFalse($check->isSuccessful());
+        $this->assertStringContainsString('docs/admin-api.json', $check->getErrorOutput());
+        $this->assertStringContainsString('docs/client-api.json', $check->getErrorOutput());
+        $this->assertSame('local changes', $files->get($workspace.'/docs/admin-api.json'));
+        $this->assertFileDoesNotExist($workspace.'/docs/client-api.json');
+
         $this->assertSame('<?php throw new RuntimeException("Foreign cache must not be loaded");', file_get_contents($cache));
         $this->assertFileDoesNotExist(base_path('docs/api.json'));
     }

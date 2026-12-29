@@ -2,14 +2,19 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureAccountIsActive;
+use App\Http\Middleware\EnsureJwtAuthenticationVersion;
 use App\Models\Menu;
 use App\Models\User;
 use App\Support\ApiRouting;
+use Illuminate\Auth\Middleware\Authenticate;
+use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Routing\Route;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route as RouteFacade;
+use Illuminate\Support\Str;
+use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
@@ -20,33 +25,48 @@ class AdminPermissionMiddlewareTest extends TestCase
     use InteractsWithAdminRbac;
     use LazilyRefreshDatabase;
 
+    private const AUTH_ONLY_ROUTES = [
+        'admin.auth.me',
+        'admin.auth.password.update',
+        'admin.auth.logout',
+        'admin.menus.tree',
+    ];
+
     public function test_protected_admin_routes_use_explicit_spatie_permission_middleware(): void
     {
-        $this->permissionProtectedAdminRoutes()->each(function (Route $route): void {
-            $middleware = collect($route->gatherMiddleware());
+        foreach (RouteFacade::getRoutes() as $route) {
+            if (! $route->named('admin.*') && ! str_starts_with($route->uri().'/', ApiRouting::adminPrefix().'/')) {
+                continue;
+            }
 
-            $this->assertTrue(
-                $middleware->contains(fn (string $entry): bool => str_starts_with($entry, 'permission:') && str_ends_with($entry, ',admin')),
-                sprintf('Route [%s] must include explicit permission:<name>,admin middleware.', $route->getName())
-            );
-        });
+            if ($route->named('admin.auth.login', 'admin.auth.refresh')) {
+                continue;
+            }
+
+            $label = sprintf('Route [%s] %s', $route->getName(), $route->uri());
+            $middleware = $this->middlewareParameters($route);
+            $this->assertSame(['admin'], $middleware[Authenticate::class] ?? [], $label);
+            $this->assertSame(['admin'], $middleware[EnsureJwtAuthenticationVersion::class] ?? [], $label);
+            $this->assertSame(['admin'], $middleware[EnsureAccountIsActive::class] ?? [], $label);
+
+            if ($route->named(...self::AUTH_ONLY_ROUTES)) {
+                continue;
+            }
+
+            $permissions = $middleware[PermissionMiddleware::class] ?? [];
+            $this->assertNotEmpty($permissions, "$label must require an explicit admin permission.");
+            foreach ($permissions as $permission) {
+                $this->assertMatchesRegularExpression('/^[^,\s|]+(?:\|[^,\s|]+)*,admin$/D', $permission, $label);
+            }
+        }
     }
 
     public function test_auth_only_admin_routes_remain_without_permission_middleware(): void
     {
-        foreach (['admin.auth.me', 'admin.auth.logout', 'admin.menus.tree'] as $routeName) {
+        foreach (self::AUTH_ONLY_ROUTES as $routeName) {
             $route = RouteFacade::getRoutes()->getByName($routeName);
-            $this->assertNotNull($route);
-
-            $middleware = $route->gatherMiddleware();
-
-            $this->assertContains('auth:admin', $middleware);
-            $this->assertContains('account.active:admin', $middleware);
-            $this->assertNotContains('admin.permission', $middleware);
-            $this->assertFalse(
-                collect($middleware)->contains(fn (string $entry): bool => str_starts_with($entry, 'permission:')),
-                sprintf('Route [%s] must not require permission middleware.', $routeName)
-            );
+            $this->assertNotNull($route, $routeName);
+            $this->assertArrayNotHasKey(PermissionMiddleware::class, $this->middlewareParameters($route), $routeName);
         }
     }
 
@@ -55,15 +75,7 @@ class AdminPermissionMiddlewareTest extends TestCase
         $route = RouteFacade::getRoutes()->getByName('admin.auth.refresh');
 
         $this->assertNotNull($route);
-        $middleware = $route->gatherMiddleware();
-
-        $this->assertNotContains('auth:admin', $middleware);
-        $this->assertNotContains('account.active:admin', $middleware);
-        $this->assertNotContains('admin.permission', $middleware);
-        $this->assertFalse(
-            collect($middleware)->contains(fn (string $entry): bool => str_starts_with($entry, 'permission:')),
-            'Route [admin.auth.refresh] must not require permission middleware.'
-        );
+        $this->assertOutsideAdminAuthentication($route);
     }
 
     public function test_login_route_remains_outside_admin_auth_and_permission_middleware(): void
@@ -71,15 +83,8 @@ class AdminPermissionMiddlewareTest extends TestCase
         $route = RouteFacade::getRoutes()->getByName('admin.auth.login');
 
         $this->assertNotNull($route);
-        $middleware = $route->gatherMiddleware();
-
-        $this->assertContains('throttle:admin-login', $middleware);
-        $this->assertNotContains('auth:admin', $middleware);
-        $this->assertNotContains('account.active:admin', $middleware);
-        $this->assertNotContains('admin.permission', $middleware);
-        $this->assertFalse(
-            collect($middleware)->contains(fn (string $entry): bool => str_starts_with($entry, 'permission:'))
-        );
+        $this->assertContains('throttle:admin-login', $route->gatherMiddleware());
+        $this->assertOutsideAdminAuthentication($route);
     }
 
     public function test_auth_only_routes_are_accessible_to_authenticated_admins_without_permission_assignment(): void
@@ -243,15 +248,26 @@ class AdminPermissionMiddlewareTest extends TestCase
             ->assertJsonPath('code', 403);
     }
 
-    /**
-     * @return Collection<int, Route>
-     */
-    private function permissionProtectedAdminRoutes(): Collection
+    private function assertOutsideAdminAuthentication(Route $route): void
     {
-        return collect(RouteFacade::getRoutes()->getRoutes())
-            ->filter(fn (Route $route): bool => str_starts_with((string) $route->getName(), 'admin.'))
-            ->filter(fn (Route $route): bool => collect($route->gatherMiddleware())
-                ->contains(fn (string $entry): bool => str_starts_with($entry, 'permission:')))
-            ->values();
+        $middleware = $this->middlewareParameters($route);
+        $this->assertArrayNotHasKey(Authenticate::class, $middleware);
+        $this->assertArrayNotHasKey(EnsureJwtAuthenticationVersion::class, $middleware);
+        $this->assertArrayNotHasKey(EnsureAccountIsActive::class, $middleware);
+        $this->assertArrayNotHasKey(PermissionMiddleware::class, $middleware);
+    }
+
+    /**
+     * @return array<string, list<string>>
+     */
+    private function middlewareParameters(Route $route): array
+    {
+        app(Kernel::class);
+        $parameters = [];
+        foreach (RouteFacade::gatherRouteMiddleware($route) as $entry) {
+            $parameters[Str::before($entry, ':')][] = Str::after($entry, ':');
+        }
+
+        return $parameters;
     }
 }

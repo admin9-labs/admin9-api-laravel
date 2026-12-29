@@ -3,15 +3,19 @@
 namespace Tests\Feature;
 
 use App\Listeners\LogQueueBusy;
+use App\Models\MemberAuthSession;
+use App\Models\MemberTokenRefresh;
+use Illuminate\Console\Application;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Queue\Events\QueueBusy;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\ProcessUtils;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\LoggerInterface;
-use ReflectionProperty;
 use Tests\TestCase;
 
 class OperationsConfigurationTest extends TestCase
@@ -22,28 +26,12 @@ class OperationsConfigurationTest extends TestCase
         $schedule = app(Schedule::class);
         $events = collect($schedule->events());
 
-        $this->assertCount(5, $events);
-
-        $commands = $events->map(fn ($event) => $event->command)->all();
-
-        $this->assertTrue(collect($commands)->contains(fn (string $command): bool => str_contains($command, 'queue:prune-failed --hours=168')));
-        $this->assertTrue(collect($commands)->contains(fn (string $command): bool => str_contains($command, 'queue:prune-batches --hours=48 --unfinished=72 --cancelled=72')));
-        $this->assertTrue(collect($commands)->contains(fn (string $command): bool => str_contains($command, "queue:monitor 'sync:default' --max=1000")));
-        $this->assertTrue(collect($commands)->contains(fn (string $command): bool => str_contains($command, 'files:recover-deletions')));
-        $this->assertTrue(collect($commands)->contains(fn (string $command): bool => str_contains($command, 'model:prune')
-            && str_contains($command, 'MemberAuthSession') && str_contains($command, 'MemberTokenRefresh')));
-
-        $this->assertSame([
-            '15 1 * * *',
-            '30 1 * * *',
-            '*/5 * * * *',
-            '*/5 * * * *',
-            '*/5 * * * *',
-        ], $events->map(fn ($event) => $event->getExpression())->all());
-
-        foreach ($events as $event) {
-            $this->assertTrue($event->withoutOverlapping);
-            $this->assertSame(1440, $event->expiresAt);
+        foreach ($this->coreSchedules() as $description => [$command, $expression]) {
+            $event = $events->sole('description', $description);
+            $this->assertSame(Application::formatCommandString($command), $event->command, $description);
+            $this->assertSame($expression, $event->getExpression(), $description);
+            $this->assertTrue($event->withoutOverlapping, $description);
+            $this->assertSame(1440, $event->expiresAt, $description);
         }
     }
 
@@ -98,6 +86,48 @@ class OperationsConfigurationTest extends TestCase
         $this->assertStringNotContainsString('token', strtolower($serialized));
     }
 
+    #[DataProvider('queueMonitorConnections')]
+    public function test_queue_monitor_uses_the_selected_queue_unless_explicitly_overridden(string $connection, ?string $override, string $expected): void
+    {
+        $server = $_SERVER;
+        $env = $_ENV;
+        $original = getenv('QUEUE_MONITOR_QUEUES');
+        unset($_SERVER['QUEUE_MONITOR_QUEUES'], $_ENV['QUEUE_MONITOR_QUEUES']);
+        putenv('QUEUE_MONITOR_QUEUES');
+
+        try {
+            $_SERVER['QUEUE_CONNECTION'] = $connection;
+            $_SERVER['DB_QUEUE'] = 'reports';
+            $_SERVER['REDIS_QUEUE'] = 'notifications';
+            $_SERVER['BEANSTALKD_QUEUE'] = 'mail';
+            $_SERVER['SQS_QUEUE'] = 'imports';
+            if ($override !== null) {
+                $_SERVER['QUEUE_MONITOR_QUEUES'] = $override;
+            }
+
+            $configuration = require config_path('queue.php');
+            $this->assertSame($expected, $configuration['monitor']['queues']);
+        } finally {
+            $_SERVER = $server;
+            $_ENV = $env;
+            if ($original !== false) {
+                putenv('QUEUE_MONITOR_QUEUES='.$original);
+            }
+        }
+    }
+
+    public static function queueMonitorConnections(): array
+    {
+        return [
+            'database' => ['database', null, 'database:reports'],
+            'redis' => ['redis', null, 'redis:notifications'],
+            'beanstalkd' => ['beanstalkd', null, 'beanstalkd:mail'],
+            'sqs' => ['sqs', null, 'sqs:imports'],
+            'no named queue' => ['sync', null, 'sync:default'],
+            'explicit list' => ['redis', 'redis:urgent,database:slow', 'redis:urgent,database:slow'],
+        ];
+    }
+
     public function test_public_disk_url_prefers_files_url_and_falls_back_to_app_url_storage(): void
     {
         $this->assertSame(
@@ -148,8 +178,9 @@ class OperationsConfigurationTest extends TestCase
         /** @var Schedule $schedule */
         $schedule = app(Schedule::class);
 
-        foreach ($schedule->events() as $event) {
-            $this->runFailureCallbacks($event);
+        $events = collect($schedule->events());
+        foreach (array_keys($this->coreSchedules()) as $description) {
+            $events->sole('description', $description)->finish(app(), 1);
         }
     }
 
@@ -252,16 +283,7 @@ class OperationsConfigurationTest extends TestCase
         ));
         $this->assertContains('@php artisan migrate --graceful --ansi', $composer['scripts']['post-create-project-cmd']);
         $this->assertSame(['./vendor/bin/pint --parallel'], $composer['scripts']['pint']);
-        $documentationCommand = implode("\n", $composer['scripts']['docs:api']);
-        foreach (['APP_URL', 'API_ROUTE_PREFIX', 'API_DOMAIN', 'ADMIN_API_ROUTE_PREFIX', 'ADMIN_API_DOMAIN', 'APP_CONFIG_CACHE', 'APP_ROUTES_CACHE', 'scramble:export'] as $setting) {
-            $this->assertStringContainsString($setting, $documentationCommand);
-        }
-        $this->assertStringNotContainsString('docs:api:partition', $documentationCommand);
         $this->assertSame('@docs:api:check', $composer['scripts']['check'][0]);
-        $this->assertSame([
-            '@docs:api',
-            'git diff --exit-code -- docs/admin-api.json docs/client-api.json',
-        ], $composer['scripts']['docs:api:check']);
     }
 
     public function test_setup_script_creates_sqlite_database_before_migrations(): void
@@ -310,13 +332,10 @@ class OperationsConfigurationTest extends TestCase
 
         $scheduled = collect(json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR));
 
-        $this->assertSame([
-            'Prune stale failed queue job records',
-            'Prune stale queue batch records',
-            'Monitor configured queue backlog',
-            'Recover interrupted, previously authorized file deletions',
-            'Prune inactive member sessions and expired refresh results',
-        ], $scheduled->pluck('description')->all());
+        $descriptions = $scheduled->pluck('description')->all();
+        foreach (array_keys($this->coreSchedules()) as $description) {
+            $this->assertContains($description, $descriptions);
+        }
     }
 
     public function test_readme_documents_minimum_production_operations_checklist_without_secrets(): void
@@ -355,17 +374,21 @@ class OperationsConfigurationTest extends TestCase
         );
     }
 
-    private function runFailureCallbacks(object $event): void
+    /**
+     * @return array<string, array{string, string}>
+     */
+    private function coreSchedules(): array
     {
-        $exitCode = new ReflectionProperty($event, 'exitCode');
-        $exitCode->setAccessible(true);
-        $exitCode->setValue($event, 1);
-
-        $afterCallbacks = new ReflectionProperty($event, 'afterCallbacks');
-        $afterCallbacks->setAccessible(true);
-
-        foreach ($afterCallbacks->getValue($event) as $callback) {
-            $callback(app());
-        }
+        return [
+            'Prune stale failed queue job records' => ['queue:prune-failed --hours=168', '15 1 * * *'],
+            'Prune stale queue batch records' => ['queue:prune-batches --hours=48 --unfinished=72 --cancelled=72', '30 1 * * *'],
+            'Monitor configured queue backlog' => ['queue:monitor '.ProcessUtils::escapeArgument('sync:default').' --max=1000', '*/5 * * * *'],
+            'Recover interrupted, previously authorized file deletions' => ['files:recover-deletions', '*/5 * * * *'],
+            'Prune inactive member sessions and expired refresh results' => [
+                'model:prune --model='.ProcessUtils::escapeArgument(MemberAuthSession::class)
+                    .' --model='.ProcessUtils::escapeArgument(MemberTokenRefresh::class),
+                '*/5 * * * *',
+            ],
+        ];
     }
 }
