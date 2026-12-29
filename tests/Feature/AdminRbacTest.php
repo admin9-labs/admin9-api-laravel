@@ -91,7 +91,9 @@ class AdminRbacTest extends TestCase
 
         $leaf = Menu::query()->where('seed_key', 'admin9.core.system.roles.delete')->firstOrFail();
         $leaf->update(['code' => 'custom.roles.remove']);
-        $token = $this->managerTokenFor(['system.menu.delete']);
+        $manager = User::factory()->create();
+        $manager->givePermissionTo('system.menu.delete');
+        $token = $this->adminTokenFor($manager);
 
         $this->deleteJson(
             ApiRouting::path('/admin/menus/').$leaf->id,
@@ -585,7 +587,7 @@ class AdminRbacTest extends TestCase
         $this->assertSame(1, Role::query()->where('name', 'system-admin')->where('guard_name', 'admin')->count());
     }
 
-    public function test_seeder_syncs_system_admin_to_built_in_permissions(): void
+    public function test_seeder_grants_built_in_permissions_to_new_system_admin_role(): void
     {
         Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
 
@@ -597,6 +599,50 @@ class AdminRbacTest extends TestCase
 
         $this->assertGreaterThan(0, $builtInPermissionCount);
         $this->assertSame($builtInPermissionCount, $systemAdmin->permissions()->count());
+    }
+
+    public function test_reseeding_adds_missing_definitions_without_resetting_permission_metadata_or_role_grants(): void
+    {
+        $this->seed(AdminRbacSeeder::class);
+        $role = Role::findByName('system-admin', 'admin');
+        $role->revokePermissionTo('system.user.update');
+        $custom = $this->createAdminPermission('project.report.view');
+        $role->givePermissionTo($custom);
+        $metadata = [
+            'display_name' => '自定义名称',
+            'group' => 'project',
+            'description' => '自定义说明',
+            'sort' => 901,
+            'is_active' => false,
+        ];
+        $permission = Permission::findByName('system.user.delete', 'admin');
+        $permission->update($metadata);
+        Permission::findByName('system.config.create', 'admin')->delete();
+
+        $this->seed();
+        $this->seed(AdminRbacSeeder::class);
+
+        $this->assertDatabaseHas('permissions', ['id' => $permission->id, ...$metadata]);
+        $this->assertDatabaseHas('permissions', ['name' => 'system.config.create', 'guard_name' => 'admin', 'is_system' => true]);
+        $this->assertTrue($role->refresh()->hasPermissionTo($custom));
+        $this->assertFalse($role->hasPermissionTo('system.user.update'));
+        $this->assertFalse($role->hasPermissionTo('system.config.create'));
+    }
+
+    public function test_seeder_cannot_take_over_a_project_permission_with_a_builtin_name(): void
+    {
+        $custom = $this->createAdminPermission('system.user.update', ['is_active' => false]);
+
+        try {
+            $this->seed(AdminRbacSeeder::class);
+            $this->fail('A permission name collision must abort seeding.');
+        } catch (LogicException $exception) {
+            $this->assertStringContainsString('system.user.update', $exception->getMessage());
+        }
+
+        $this->assertDatabaseHas('permissions', ['id' => $custom->id, 'is_system' => false, 'is_active' => false]);
+        $this->assertDatabaseMissing('permissions', ['name' => 'system.user.view']);
+        $this->assertDatabaseCount('role_has_permissions', 0);
     }
 
     public function test_seeder_preserves_dynamic_permissions(): void

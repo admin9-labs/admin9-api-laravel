@@ -5,9 +5,11 @@ namespace Database\Seeders;
 use App\Models\Menu;
 use App\Models\Permission;
 use App\Models\User;
+use App\Support\Admin\ReservedAdminRole;
 use App\Support\Admin\SeededMenuProvisioner;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -31,17 +33,16 @@ class AdminRbacSeeder extends Seeder
 
         try {
             DB::transaction(function () use ($permissionRegistrar): void {
-                $permissionDefinitions = collect($this->builtInPermissions());
-                $permissions = $permissionDefinitions
-                    ->mapWithKeys(fn (array $definition): array => [
-                        $definition['name'] => $this->upsertPermission($definition),
-                    ]);
+                $permissions = collect($this->builtInPermissions())
+                    ->map(fn (array $definition): Permission => $this->seedPermission($definition));
 
                 $permissionRegistrar->forgetCachedPermissions();
 
-                $superAdmin = Role::findOrCreate('super-admin', self::ADMIN_GUARD);
-                $systemAdmin = Role::findOrCreate('system-admin', self::ADMIN_GUARD);
-                $systemAdmin->syncPermissions($permissions->values());
+                $superAdmin = $this->seedRole(ReservedAdminRole::SUPER_ADMIN);
+                $systemAdmin = $this->seedRole(ReservedAdminRole::SYSTEM_ADMIN);
+                if ($systemAdmin->wasRecentlyCreated) {
+                    $systemAdmin->givePermissionTo($permissions);
+                }
 
                 if (app()->environment(['local', 'testing'])) {
                     $this->seedSuperAdmin($superAdmin);
@@ -55,25 +56,32 @@ class AdminRbacSeeder extends Seeder
         }
     }
 
-    private function upsertPermission(array $definition): Permission
+    /**
+     * @param  array{name: string, display_name: string, group: string, description: string, sort: int}  $definition
+     */
+    private function seedPermission(array $definition): Permission
     {
-        /** @var Permission $permission */
-        $permission = Permission::query()->updateOrCreate(
-            [
-                'name' => $definition['name'],
-                'guard_name' => self::ADMIN_GUARD,
-            ],
-            [
-                'display_name' => $definition['display_name'],
-                'group' => $definition['group'],
-                'description' => $definition['description'],
-                'sort' => $definition['sort'],
-                'is_system' => true,
-                'is_active' => true,
-            ],
+        $permission = Permission::query()->firstOrCreate(
+            ['name' => $definition['name'], 'guard_name' => self::ADMIN_GUARD],
+            [...$definition, 'is_system' => true, 'is_active' => true],
         );
 
+        if (! $permission->is_system || $permission->name !== $definition['name'] || $permission->guard_name !== self::ADMIN_GUARD) {
+            throw new LogicException("Cannot seed admin permission [{$definition['name']}]: conflicting permission id [{$permission->id}].");
+        }
+
         return $permission;
+    }
+
+    private function seedRole(string $name): Role
+    {
+        $role = Role::findOrCreate($name, self::ADMIN_GUARD);
+
+        if ($role->name !== $name || $role->guard_name !== self::ADMIN_GUARD) {
+            throw new LogicException("Cannot seed admin role [{$name}]: conflicting role id [{$role->id}].");
+        }
+
+        return $role;
     }
 
     private function seedSuperAdmin(Role $superAdmin): void
