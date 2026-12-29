@@ -138,8 +138,8 @@ class AdminRbacSeeder extends Seeder
             ['name' => 'system.member.create', 'display_name' => '会员创建', 'group' => 'system.member', 'description' => '创建会员', 'sort' => 820],
             ['name' => 'system.member.update', 'display_name' => '会员更新', 'group' => 'system.member', 'description' => '更新会员资料', 'sort' => 830],
             ['name' => 'system.member.status', 'display_name' => '会员启停', 'group' => 'system.member', 'description' => '启用或停用会员', 'sort' => 840],
-            ['name' => 'system.member.reset_password', 'display_name' => '会员重置密码', 'group' => 'system.member', 'description' => '重置会员密码', 'sort' => 850],
-            ['name' => 'system.member.invalidate_sessions', 'display_name' => '会员会话失效', 'group' => 'system.member', 'description' => '强制会员会话失效', 'sort' => 860],
+            ['name' => 'system.member.reset-password', 'display_name' => '会员重置密码', 'group' => 'system.member', 'description' => '重置会员密码', 'sort' => 850],
+            ['name' => 'system.member.invalidate-sessions', 'display_name' => '会员会话失效', 'group' => 'system.member', 'description' => '强制会员会话失效', 'sort' => 860],
             ['name' => 'system.file.view', 'display_name' => '文件查看', 'group' => 'system.file', 'description' => '查看文件', 'sort' => 940],
             ['name' => 'system.file.create', 'display_name' => '文件上传', 'group' => 'system.file', 'description' => '上传文件', 'sort' => 950],
             ['name' => 'system.file.update', 'display_name' => '文件分组移动', 'group' => 'system.file', 'description' => '移动文件至其他分组或未分组', 'sort' => 955],
@@ -195,7 +195,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.settings',
                 'parent_seed_key' => 'admin9.core.system',
-                'code' => 'system.configs',
+                'code' => 'system.settings',
                 'name' => '系统设置',
                 'path' => '/system/configs',
                 'component' => 'system/configs/index',
@@ -209,7 +209,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.settings.update',
                 'parent_seed_key' => 'admin9.core.system.settings',
-                'code' => 'system.configs.update',
+                'code' => 'system.settings.update',
                 'name' => '编辑',
                 'path' => null,
                 'component' => null,
@@ -294,15 +294,15 @@ class AdminRbacSeeder extends Seeder
             'create' => ['name' => '新增', 'sort' => 10],
             'update' => ['name' => '编辑', 'sort' => 20],
             'status' => ['name' => '启停', 'sort' => 30],
-            'reset_password' => ['name' => '重置密码', 'sort' => 40],
-            'invalidate_sessions' => ['name' => '会话失效', 'sort' => 50],
+            'reset-password' => ['name' => '重置密码', 'sort' => 40],
+            'invalidate-sessions' => ['name' => '会话失效', 'sort' => 50],
         ];
 
         return [
             [
                 'seed_key' => 'admin9.core.system.members',
                 'parent_seed_key' => 'admin9.core.system',
-                'code' => 'SystemMember',
+                'code' => 'system.members',
                 'name' => '会员管理',
                 'path' => '/system/members',
                 'component' => 'system/members/index',
@@ -314,9 +314,9 @@ class AdminRbacSeeder extends Seeder
                 'is_active' => true,
             ],
             ...collect($buttons)->map(fn (array $button, string $action): array => [
-                'seed_key' => 'admin9.core.system.members.'.str_replace('_', '-', $action),
+                'seed_key' => "admin9.core.system.members.{$action}",
                 'parent_seed_key' => 'admin9.core.system.members',
-                'code' => "SystemMember.{$action}",
+                'code' => "system.members.{$action}",
                 'name' => $button['name'],
                 'path' => null,
                 'component' => null,
@@ -339,7 +339,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.files',
                 'parent_seed_key' => 'admin9.core.system',
-                'code' => 'system.file',
+                'code' => 'system.files',
                 'name' => '文件管理',
                 'path' => '/system/file',
                 'component' => 'system/file/index',
@@ -353,7 +353,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.files.create',
                 'parent_seed_key' => 'admin9.core.system.files',
-                'code' => 'system.file.create',
+                'code' => 'system.files.create',
                 'name' => '上传',
                 'path' => null,
                 'component' => null,
@@ -367,7 +367,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.files.update',
                 'parent_seed_key' => 'admin9.core.system.files',
-                'code' => 'system.file.update',
+                'code' => 'system.files.update',
                 'name' => '移动',
                 'path' => null,
                 'component' => null,
@@ -381,7 +381,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.files.delete',
                 'parent_seed_key' => 'admin9.core.system.files',
-                'code' => 'system.file.delete',
+                'code' => 'system.files.delete',
                 'name' => '删除',
                 'path' => null,
                 'component' => null,

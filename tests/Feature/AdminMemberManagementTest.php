@@ -26,8 +26,8 @@ class AdminMemberManagementTest extends TestCase
         'system.member.create',
         'system.member.update',
         'system.member.status',
-        'system.member.reset_password',
-        'system.member.invalidate_sessions',
+        'system.member.reset-password',
+        'system.member.invalidate-sessions',
     ];
 
     public function test_admin_can_create_list_filter_search_and_view_members(): void
@@ -463,7 +463,7 @@ class AdminMemberManagementTest extends TestCase
             ['PATCH', ApiRouting::path('/admin/members/').$member->id, [], 'system.member.status'],
             ['PUT', ApiRouting::path('/admin/members/').$member->id.'/status', [], 'system.member.update'],
             ['PUT', ApiRouting::path('/admin/members/').$member->id.'/password', [], 'system.member.status'],
-            ['POST', ApiRouting::path('/admin/members/').$member->id.'/invalidate-sessions', [], 'system.member.reset_password'],
+            ['POST', ApiRouting::path('/admin/members/').$member->id.'/invalidate-sessions', [], 'system.member.reset-password'],
         ];
 
         foreach ($cases as [$method, $uri, $payload, $wrongPermission]) {
@@ -476,7 +476,7 @@ class AdminMemberManagementTest extends TestCase
 
     public function test_invalidate_sessions_distinguishes_query_parameters_from_raw_request_bodies(): void
     {
-        $headers = $this->authorizationHeader($this->managerTokenFor(['system.member.invalidate_sessions']));
+        $headers = $this->authorizationHeader($this->managerTokenFor(['system.member.invalidate-sessions']));
         $withoutBody = Member::factory()->create();
         $withQuery = Member::factory()->create();
 

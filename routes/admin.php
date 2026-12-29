@@ -87,10 +87,10 @@ Route::name('admin.')->group(function () use ($adminPermission): void {
             ->middleware($adminPermission('system.member.status'))
             ->name('members.update-status');
         Route::put('/members/{member}/password', [MemberController::class, 'resetPassword'])
-            ->middleware($adminPermission('system.member.reset_password'))
+            ->middleware($adminPermission('system.member.reset-password'))
             ->name('members.reset-password');
         Route::post('/members/{member}/invalidate-sessions', [MemberController::class, 'invalidateSessions'])
-            ->middleware($adminPermission('system.member.invalidate_sessions'))
+            ->middleware($adminPermission('system.member.invalidate-sessions'))
             ->name('members.invalidate-sessions');
 
         Route::put('/files/by-url', [FileController::class, 'updateByUrl'])

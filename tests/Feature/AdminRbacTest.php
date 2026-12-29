@@ -279,7 +279,7 @@ class AdminRbacTest extends TestCase
         $this->assertCount(37, $permissions);
         $this->assertContains('system.activity-log.view', $permissions->pluck('name'));
         $this->assertContains('system.login-log.view', $permissions->pluck('name'));
-        $this->assertContains('system.member.invalidate_sessions', $permissions->pluck('name'));
+        $this->assertContains('system.member.invalidate-sessions', $permissions->pluck('name'));
         $this->assertContains('system.file.delete', $permissions->pluck('name'));
 
         $permissions->each(function (Permission $permission): void {
@@ -299,10 +299,10 @@ class AdminRbacTest extends TestCase
         $rolePage = Menu::query()->where('code', 'system.roles')->firstOrFail();
         $roleCreate = Menu::query()->where('code', 'system.roles.create')->firstOrFail();
         $assignRole = Menu::query()->where('code', 'system.users.assign-role')->firstOrFail();
-        $memberPage = Menu::query()->where('code', 'SystemMember')->firstOrFail();
-        $filePage = Menu::query()->where('code', 'system.file')->firstOrFail();
-        $systemSettingsPage = Menu::query()->where('code', 'system.configs')->firstOrFail();
-        $systemSettingsUpdate = Menu::query()->where('code', 'system.configs.update')->firstOrFail();
+        $memberPage = Menu::query()->where('code', 'system.members')->firstOrFail();
+        $filePage = Menu::query()->where('code', 'system.files')->firstOrFail();
+        $systemSettingsPage = Menu::query()->where('code', 'system.settings')->firstOrFail();
+        $systemSettingsUpdate = Menu::query()->where('code', 'system.settings.update')->firstOrFail();
         $logs = Menu::query()->where('code', 'system.logs')->firstOrFail();
 
         $this->assertSame(Menu::TYPE_DIRECTORY, $system->type);
@@ -312,17 +312,17 @@ class AdminRbacTest extends TestCase
         $this->assertSame($rolePage->id, $roleCreate->parent_id);
         $this->assertSame(['system.role.create'], $roleCreate->permissions()->pluck('name')->all());
         $this->assertSame(['system.user.assign-role'], $assignRole->permissions()->pluck('name')->all());
-        $this->assertSame('SystemMember', $memberPage->code);
+        $this->assertSame('system.members', $memberPage->code);
         $this->assertSame('/system/members', $memberPage->path);
         $this->assertSame(['system.member.view'], $memberPage->permissions()->pluck('name')->all());
         $this->assertEqualsCanonicalizing([
             'system.member.create',
             'system.member.update',
             'system.member.status',
-            'system.member.reset_password',
-            'system.member.invalidate_sessions',
+            'system.member.reset-password',
+            'system.member.invalidate-sessions',
         ], $memberPage->children()->with('permissions')->get()->flatMap->permissions->pluck('name')->all());
-        $this->assertFalse(Menu::query()->where('code', 'SystemMember.delete')->exists());
+        $this->assertFalse(Menu::query()->where('code', 'system.members.delete')->exists());
         $this->assertSame(Menu::TYPE_PAGE, $filePage->type);
         $this->assertSame('/system/file', $filePage->path);
         $this->assertSame(['system.file.view'], $filePage->permissions()->pluck('name')->all());
@@ -334,10 +334,10 @@ class AdminRbacTest extends TestCase
         $this->assertSame('系统设置', $systemSettingsPage->name);
         $this->assertSame(Menu::TYPE_PAGE, $systemSettingsPage->type);
         $this->assertSame(['system.config.view'], $systemSettingsPage->permissions()->pluck('name')->all());
-        $this->assertSame(['system.configs.update'], $systemSettingsPage->children()->pluck('code')->all());
+        $this->assertSame(['system.settings.update'], $systemSettingsPage->children()->pluck('code')->all());
         $this->assertSame(Menu::TYPE_BUTTON, $systemSettingsUpdate->type);
         $this->assertSame(['system.config.update'], $systemSettingsUpdate->permissions()->pluck('name')->all());
-        $this->assertFalse(Menu::query()->whereIn('code', ['system.configs.create', 'system.configs.delete'])->exists());
+        $this->assertFalse(Menu::query()->whereIn('code', ['system.settings.create', 'system.settings.delete'])->exists());
         $this->assertFalse($roleCreate->is_visible);
         $this->assertFalse(Menu::query()->where('code', 'system.activity-logs')->exists());
         $this->assertFalse(Menu::query()->where('code', 'system.login-logs')->exists());
@@ -356,7 +356,7 @@ class AdminRbacTest extends TestCase
     {
         Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
 
-        $systemSettingsPage = Menu::query()->where('code', 'system.configs')->firstOrFail();
+        $systemSettingsPage = Menu::query()->where('code', 'system.settings')->firstOrFail();
         $role = Role::query()->where('name', 'system-admin')->where('guard_name', 'admin')->firstOrFail();
 
         Schema::create('role_menu', function (Blueprint $table): void {
@@ -391,7 +391,7 @@ class AdminRbacTest extends TestCase
             $this->assertSame('系统设置', $systemSettingsPage->name);
             $this->assertEqualsCanonicalizing([
                 'system.configs.create',
-                'system.configs.update',
+                'system.settings.update',
                 'system.configs.delete',
             ], $systemSettingsPage->children()->pluck('code')->all());
             $this->assertSame(2, Menu::query()->whereIn('id', $obsoleteMenuIds)->count());
@@ -484,8 +484,8 @@ class AdminRbacTest extends TestCase
     {
         Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
 
-        $systemSettingsPage = Menu::query()->where('code', 'system.configs')->firstOrFail();
-        $systemSettingsPage->update(['name' => '系统配置']);
+        $systemSettingsPage = Menu::query()->where('code', 'system.settings')->firstOrFail();
+        $systemSettingsPage->update(['name' => '系统配置', 'code' => 'system.configs']);
         $role = Role::query()->where('name', 'system-admin')->where('guard_name', 'admin')->firstOrFail();
 
         Schema::create('role_menu', function (Blueprint $table): void {

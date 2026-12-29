@@ -42,7 +42,7 @@ class MemberSessionConcurrencyTest extends TestCase
                     'current_password' => 'password', 'password' => 'replacement-password', 'password_confirmation' => 'replacement-password',
                 ], 'token' => $source],
                 'admin' => ['method' => 'POST', 'path' => '/admin/members/'.$member->id.'/invalidate-sessions', 'payload' => [],
-                    'token' => $this->managerTokenFor(['system.member.invalidate_sessions'])],
+                    'token' => $this->managerTokenFor(['system.member.invalidate-sessions'])],
             };
             [$refresh, $invalidated] = $this->raceRequests($member, [
                 ['method' => 'POST', 'path' => '/auth/refresh', 'payload' => [], 'token' => $source],
