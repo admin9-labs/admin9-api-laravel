@@ -64,10 +64,12 @@ class AuthController extends Controller
         $token = $started['token'];
         $member = $started['member'];
 
-        $this->recordLogin($request, $member);
+        $member->forceFill(['last_login_at' => now(), 'last_login_ip' => $request->ip()]);
+        $response = $this->success($this->tokenPayload($token, $member));
+        $member->save();
         $this->loginLogRecorder->record($request, 'member', 'login', true, $account, $member);
 
-        return $this->success($this->tokenPayload($token, $member));
+        return $response;
     }
 
     public function me(Request $request): JsonResponse
@@ -103,9 +105,10 @@ class AuthController extends Controller
         $refreshed = $this->refreshJwtToken->handle($request, 'member');
         /** @var Member $member */
         $member = $refreshed['subject'];
+        $response = $this->success($this->tokenPayload($refreshed['token'], $member));
         $this->loginLogRecorder->record($request, 'member', 'refresh', true, $member->email ?? $member->mobile, $member);
 
-        return $this->success($this->tokenPayload($refreshed['token'], $member));
+        return $response;
     }
 
     public function logout(Request $request): JsonResponse
@@ -141,13 +144,5 @@ class AuthController extends Controller
     private function tokenRemainingSeconds(string $token): int
     {
         return max(0, (int) $this->jwt->manager()->setRefreshFlow(false)->decode(new Token($token))->get('exp') - now()->timestamp);
-    }
-
-    private function recordLogin(Request $request, Member $member): void
-    {
-        $member->forceFill([
-            'last_login_at' => now(),
-            'last_login_ip' => $request->ip(),
-        ])->save();
     }
 }
