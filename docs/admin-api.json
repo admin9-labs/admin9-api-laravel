@@ -7205,6 +7205,7 @@
                     },
                     "allowed_types": {
                         "type": "array",
+                        "description": "Send each allowed type as a separate multipart field named allowed_types[].",
                         "items": {
                             "type": "string",
                             "enum": [

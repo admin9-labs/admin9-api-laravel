@@ -1187,7 +1187,8 @@ class OpenApiDocsTest extends TestCase
         $requestSchema = $document['components']['schemas'][str($requestReference)->afterLast('/')->toString()];
         $this->assertSame(['file'], $requestSchema['required']);
         $this->assertArrayHasKey('directory_id', $requestSchema['properties']);
-        $this->assertArrayHasKey('allowed_types', $requestSchema['properties']);
+        $this->assertStringContainsString('allowed_types[]', $requestSchema['properties']['allowed_types']['description']);
+        $this->assertTrue($requestSchema['properties']['allowed_types']['uniqueItems']);
         $this->assertSame('binary', $requestSchema['properties']['file']['format']);
         $this->assertArrayNotHasKey('type', $requestSchema['properties']);
         $this->assertSame(

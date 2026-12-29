@@ -44,11 +44,12 @@ class DictionaryManagementTest extends TestCase
             'name' => '状态字典',
             'code' => 'status',
             'description' => '通用状态',
-            'sort' => 10,
+            'sort' => '10',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.code', 'status')
+            ->assertJsonPath('data.sort', 10)
             ->assertJsonPath('data.is_active', true)
             ->assertHeader('X-Request-Id');
 
@@ -65,16 +66,18 @@ class DictionaryManagementTest extends TestCase
             ->assertHeader('X-Request-Id');
 
         $enabled = $this->postJson(ApiRouting::path('/admin/dictionary-items'), [
-            'dictionary_type_id' => $typeId,
+            'dictionary_type_id' => (string) $typeId,
             'name' => '启用',
             'code' => 'enabled',
             'value' => '1',
             'meta' => ['color' => 'green'],
-            'sort' => 20,
+            'sort' => '20',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.code', 'enabled')
+            ->assertJsonPath('data.dictionary_type_id', $typeId)
+            ->assertJsonPath('data.sort', 20)
             ->assertJsonPath('data.type.code', 'status');
 
         $itemId = $enabled->json('data.id');

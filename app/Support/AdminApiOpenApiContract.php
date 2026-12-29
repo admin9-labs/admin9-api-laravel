@@ -541,6 +541,7 @@ class AdminApiOpenApiContract
                 )
                 ->addRequired(['file']);
             $storeFileSchema->addProperty('allowed_types', (new ArrayType)
+                ->setDescription('Send each allowed type as a separate multipart field named allowed_types[].')
                 ->setUniqueItems(true)->setMin(1)->setMax(count($this->fileUploadPolicy->types()))
                 ->setItems((new StringType)->enum($this->fileUploadPolicy->types())));
             unset($storeFileSchema->properties['type']);

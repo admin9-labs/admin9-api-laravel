@@ -20,13 +20,13 @@ class DictionaryItemResource extends Resource
     {
         return [
             'id' => $this->id,
-            'dictionary_type_id' => $this->dictionary_type_id,
+            'dictionary_type_id' => (int) $this->dictionary_type_id,
             'name' => $this->name,
             'code' => $this->code,
             'value' => $this->value,
             'description' => $this->description,
             'meta' => $this->meta,
-            'sort' => $this->sort,
+            'sort' => (int) $this->sort,
             'is_active' => $this->is_active,
             'type' => DictionaryTypeResource::make($this->whenLoaded('type')),
             'created_at' => $this->created_at?->format('Y-m-d H:i:s'),

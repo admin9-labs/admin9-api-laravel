@@ -37,11 +37,12 @@ class SystemConfigManagementTest extends TestCase
             'type' => SystemConfig::TYPE_STRING,
             'config_group' => 'site',
             'is_public' => true,
-            'sort' => 10,
+            'sort' => '10',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.key', 'site.name')
+            ->assertJsonPath('data.sort', 10)
             ->assertJsonPath('data.value', 'Admin9')
             ->assertJsonPath('data.is_public', true)
             ->assertHeader('X-Request-Id');

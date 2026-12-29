@@ -28,7 +28,7 @@ class SystemConfigResource extends Resource
             'description' => $this->description,
             'is_public' => $this->is_public,
             'is_active' => $this->is_active,
-            'sort' => $this->sort,
+            'sort' => (int) $this->sort,
             'created_at' => $this->created_at?->format('Y-m-d H:i:s'),
             'updated_at' => $this->updated_at?->format('Y-m-d H:i:s'),
         ];

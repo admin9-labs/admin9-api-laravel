@@ -23,7 +23,7 @@ class DictionaryTypeResource extends Resource
             'name' => $this->name,
             'code' => $this->code,
             'description' => $this->description,
-            'sort' => $this->sort,
+            'sort' => (int) $this->sort,
             'is_active' => $this->is_active,
             'items_count' => $this->whenCounted('items'),
             'items' => DictionaryItemResource::collection($this->whenLoaded('items')),
