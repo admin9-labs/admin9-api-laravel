@@ -1,17 +1,38 @@
 # Admin9 API Laravel
 
-Laravel 13 / PHP 8.3 backend for the Admin9 middle/back-office API.
+Admin9 API Laravel is a lightweight starting point for Laravel 13 projects that need a member API and an administration API. It includes JWT sessions, roles and permissions, menus, file management, dictionaries, settings and audit logs. Add application features with Laravel routes, Form Requests, Eloquent and API Resources.
+
+**Version 1.0.0** · [Changelog](CHANGELOG.md) · [Release notes](docs/release-v1.0.0.md) · [Client OpenAPI](docs/client-api.json) · [Admin OpenAPI](docs/admin-api.json) · [MIT license](LICENSE)
+
+**Upgrading an existing project?** Start with the [v0.6.4 upgrade guide](#upgrading-from-v064-to-100). Use the setup commands below only for a fresh installation. They run migrations and can replace the storage link.
+
+## Requirements
+
+| Component | Project requirements | Verified for 1.0 |
+| --- | --- | --- |
+| PHP and Laravel | Composer specifies PHP `^8.3`, Laravel `^13.8` and `ext-zip` | PHP 8.3.38 and 8.4.29 with Laravel 13.46.0 |
+| Database | Enable PDO and the driver for your database | SQLite (`pdo_sqlite`) and MySQL 8.4.13 (`pdo_mysql`) |
+| Tooling | Composer 2 for PHP dependencies, Node.js and npm for local setup and Vite builds | Node.js 22.23.2 as pinned in [`.node-version`](.node-version) |
+
+Run `composer check-platform-reqs --lock` to check the PHP extensions required by the locked packages. Composer may accept additional PHP versions. The test results apply only to the versions and database engines listed above.
 
 ## Local development
 
-For a fresh local installation, check that the environment points to a disposable development database. Setup runs migrations, links storage and builds assets. It fills missing `APP_KEY` and `JWT_SECRET` values with `setup:key` and `setup:key --jwt`, preserving existing or externally supplied keys. For an existing installation, follow the [upgrade steps](#upgrading-from-v064-to-100-rc1).
+Start with a fresh Git checkout of tag `v1.0.0` or extract the corresponding source archive. Open the directory containing `composer.json`. Keep hidden files and directories, including `.env.example` and `.github`. The workflow tests read `.github/workflows/ci.yml`.
+
+The sample environment uses SQLite. Check that the environment points to a disposable development database and isolated cache and storage. Make `storage/` and `bootstrap/cache/` writable. In a fresh local copy, run these commands in order.
 
 ```bash
 composer setup
+php artisan db:seed
 composer dev
 ```
 
-The application uses the native `mitoop` response, form-request, query-filter, and SQL-logging APIs. Form requests stop validating after the first failing field; business validation may add further field errors. Response envelopes and pagination come from the response package. The responder configuration adds request correlation from the current API context while preserving native `extra` values, lazy callbacks, and resource overrides.
+`composer setup` installs locked dependencies, copies `.env.example` if needed, creates the local SQLite file, runs migrations, links storage and builds assets. It fills missing `APP_KEY` and `JWT_SECRET` values with `setup:key` and `setup:key --jwt`, preserving existing or externally supplied keys. The separate seeding step creates roles, permissions, menus and [local sample accounts](#local-sample-accounts). For a first production installation, use the [production run checklist](#production-run-checklist).
+
+With the development server running, check `GET /up` for HTTP 200 and open `/docs/client-api` or `/docs/admin-api` to explore the available operations.
+
+The application uses the native `mitoop` response, form-request, query-filter, and SQL-logging APIs. Form requests stop validating after the first failing field. Business validation may add further field errors. Response envelopes and pagination come from the response package. The responder configuration adds request correlation from the current API context while preserving native `extra` values, lazy callbacks, and resource overrides.
 
 Search filters use the query package's native `Like` and `LikeAny` resolvers to match `%`, `_`, and backslashes literally, including on SQLite. Member, file, and related dictionary filters have executable regression coverage for these characters.
 
@@ -19,21 +40,21 @@ Search filters use the query package's native `Like` and `LikeAny` resolvers to 
 
 ## Local sample accounts
 
-`composer setup` creates the schema but does not seed application data. In a local or testing environment, create the initial RBAC data and local sample accounts with:
-
-```bash
-php artisan db:seed
-```
+`composer setup` creates the schema but does not seed application data. In a local or testing environment, create the initial RBAC data and local sample accounts by running `php artisan db:seed` once as shown above.
 
 The local-only administrator credentials are `admin@admin9.dev` / `password`. The local-only member credentials are `member@admin9.dev` / `Member-password-123`. Re-running the seeder preserves existing records for both identities. These sample identities are deliberately never created in staging, production, or any other non-local environment. Member accounts in non-local environments must be created through the application workflow.
 
 ## Test and formatting
 
+Use an isolated testing environment with a migrated development database for the documentation check. The default PHPUnit suite uses in-memory SQLite and requires `pdo_sqlite`. Image upload tests also require GD (`ext-gd`). A successful `composer check-platform-reqs --lock` does not guarantee that GD is installed. Install `php-cgi` on the command path or set `PHP_CGI_BINARY` to its executable to include the multipart upload test.
+
+The separate `composer test:mysql-concurrency` suite requires `pdo_mysql` and GD. It rebuilds its database. Use a dedicated disposable MySQL instance and set `DB_DATABASE` and `MYSQL_CONCURRENCY_DATABASE` to the same test database name containing a `_test` segment.
+
 ```bash
 composer check
 ```
 
-Use the narrower commands below while debugging a specific failure:
+Use the narrower commands below while debugging a specific failure.
 
 ```bash
 composer test
@@ -44,6 +65,20 @@ php artisan route:list --except-vendor
 ```
 
 `composer docs:api` generates [client](docs/client-api.json) and [administrator](docs/admin-api.json) OpenAPI documents. `composer docs:api:check` compares temporary exports with both files and fails on missing or stale output without overwriting either file. Both commands use fixed routing defaults and isolated config and route caches. Provide a migrated development database for schema inference. Export never runs migrations. Browse `/docs/client-api` and `/docs/admin-api` locally, or append `.json` for the specifications.
+
+## 1.x compatibility
+
+Build clients against the documented HTTP contracts. For the same routing configuration, 1.x preserves the following public behavior.
+
+- **API contracts** cover paths, methods, accepted parameters, required fields, field types and nullability, response envelopes, pagination, HTTP status meanings, documented machine error codes and OpenAPI `operationId` values.
+- **Identity and access** cover the separation of member and administrator credentials, session validity, refresh and revocation rules, authorization checks, public permission names and built-in menu codes.
+- **Data upgrades** cover the documented forward migration paths and the data, grants and customizations they explicitly preserve. Keep a tested backup for recovery. Review project-specific migrations and overrides separately.
+
+Patch releases address defects and security issues. Minor releases may add compatible operations, optional inputs and response fields. Clients should tolerate additional response fields and use machine codes for decisions. Breaking changes belong in a new major version. We will describe deprecations, replacements and security fixes in the [changelog](CHANGELOG.md) and release notes, including any action operators need to take. No fixed maintenance period is promised.
+
+Internal PHP classes, directories, helper signatures, generated client code, schema ordering and exact message wording may change. Projects that customize the scaffold should review upstream diffs and resolve merge conflicts locally.
+
+Report reproducible bugs in the repository issue tracker with the version, environment, steps and expected result. Remove credentials and personal data. For security concerns, use private reporting if available or ask the maintainers for a private channel before sharing details.
 
 ## API domains and paths
 
@@ -77,13 +112,21 @@ The Scramble `default` configuration represents the ordinary API. Both documenta
 
 Member JWTs require a UUID `sid` matching an active session and the account's current `auth_version`. Protected requests and refresh reject missing, malformed, expired, revoked or foreign sessions with HTTP 401. Members with older tokens lacking `sid` must sign in again. Session refresh follows `JWT_REFRESH_IAT`. Logout revokes the current session and its successors. `DELETE /api/auth/sessions` invalidates all sessions for that member and records a security audit event. Administrator JWTs remain independent of member sessions.
 
-Member refresh supports a fixed 30-second recovery window from the first committed result. A retry returns the same replacement JWT, with `expires_in` calculated from its actual remaining lifetime. Retrying does not extend the recovery window, JWT expiry, or session expiry. Logout, password/admin invalidation, revoked/expired sessions, and successor rotation stop recovery. Admin refresh remains single-use. Admin refresh and logout return 503 with `Retry-After` if revocation cannot be confirmed. If the write succeeded but confirmation failed, the original token is no longer valid and the administrator must sign in again. Cache revocation failures return retryable `503` responses; a prepared result survives for recovery within the window.
+Member login creates the session, prepares the response and records the successful login in one transaction. If response construction or recording the login fails, the new session rolls back and earlier sessions remain valid. A connection lost after the server commits can still leave a valid session. Retrying login starts a new session. Only member token refresh has the recovery window described below.
+
+Member refresh supports a fixed 30-second recovery window from the first committed result. A retry returns the same replacement JWT, with `expires_in` calculated from its actual remaining lifetime. Retrying does not extend the recovery window, JWT expiry, or session expiry. Logout, password/admin invalidation, revoked/expired sessions, and successor rotation stop recovery. Admin refresh remains single-use. Admin refresh and logout return 503 with `Retry-After` if revocation cannot be confirmed. If the write succeeded but confirmation failed, the original token is no longer valid and the administrator must sign in again. For members, a cache revocation failure returns a retryable `503` response. A prepared result remains recoverable within the window.
 
 If a revocation outage outlasts that window, an expired, incomplete result can be replaced only after verifying that its source JWT remains unrevoked and its account and session are still valid. Successfully consumed sources cannot restart their recovery window.
 
 Anyone holding the old bearer can retrieve the same successor during the recovery window. Protected endpoints still reject the revoked source JWT. Recovery tokens are encrypted at rest and omitted from model serialization. The scheduler prunes expired recovery rows and inactive sessions every five minutes. Keep the shared persistent blacklist cache and revocation checks enabled, including after pruning.
 
-## Upgrading from v0.6.4 to 1.0.0-rc.1
+## Dictionary metadata
+
+Send `meta` in a JSON request as an object, a list or `null`. For example, `{"0":"zero","1":"one"}` is a mapping and `["zero","one"]` is a list. Create and PATCH preserve that distinction, including nested objects, empty `{}` and `[]`, and sparse numeric keys. In PHP, the model normally returns `stdClass` for objects and arrays for lists. Audit snapshots redact sensitive keys, URL credentials and signed query parameters. Use the item detail as the source for edits.
+
+Historical values retain their stored shape. An old list cannot reveal whether its original input was an object. Historical keys beginning with U+0000 remain readable. New writes with those keys, unencodable numbers or excessive nesting return 422 for `meta`. With the default audit connection, the maximum nesting depth is 98 levels on MySQL and 507 on SQLite. A historical value too deep for a particular response can appear as `null` there. Check the item detail before replacing it. Reading a record leaves the stored JSON unchanged.
+
+## Upgrading from v0.6.4 to 1.0.0
 
 ### Breaking changes for clients
 
@@ -94,18 +137,20 @@ Regenerate both API clients and update calls, fixtures and authorization checks 
 | Resources | Use `PATCH /{resource}/{id}` for partial edits. Keep `PUT` for replacements such as passwords, member status, user roles and settings sections. Read returned entities directly from `data` (e.g. `data.id`). Login, refresh, `auth/me` and grouped settings keep their composite payloads. |
 | Lists | Use `page` (1–2147483647) and `page_size` (1–100, default 15). Members and files replace `per_page` and `search` with `page_size` and `keyword`. Paginated lists reject unknown query keys. Where supported, use `sorts=-sort,name` for descending sort order then ascending name. Roles, permissions, menus and file directories are unpaginated catalogs. |
 | Dates | Log filters take two ordered `Y-m-d` values covering both UTC calendar days in full, e.g. `created_at[]=2026-01-01&created_at[]=2026-01-31`. Resource timestamps use `Y-m-d H:i:s` or `null`. |
-| Errors | Handle HTTP 409 for state conflicts such as reserved role edits or deleting referenced permissions, and 422 with `errors` for field validation. Use `error_code` where documented and `request_id` for diagnostics. |
+| Errors | Handle HTTP 409 for state conflicts such as reserved role edits or deleting referenced permissions, and 422 with `errors` for field validation. For a retryable 503, respect `Retry-After` and follow the [session rules](#member-sessions) for the relevant guard. Use `error_code` where documented and `request_id` for diagnostics. |
 | Assignments | Send arrays of unique positive JSON integers. Role writes replace `permissions` with `permission_ids`. Menus also use `permission_ids`. On `PUT /users/{id}/roles`, replace `roles` with `role_ids`. Omit an assignment field on PATCH to preserve it. An explicit `[]` clears it, which removes a menu's permission restriction. |
 | Role permissions | Replace `PUT /roles/{id}/permissions` with `PATCH /roles/{id}`. Permission changes through this route now record `updated` in the audit log. |
 | Menus | Management responses are flat and expose `parent_id` and `permissions`. Derive IDs and names from those objects. `GET /menus/tree` returns visible navigation with `children`, excluding buttons and grant details. Use `auth/me`'s `permission_names` for action visibility. |
 | Files | Replace the `type` filter with `types[]=document` even for one category. Send one multipart field named `allowed_types[]` per permitted upload type. The response includes the detected `type`. Retain the numeric file ID for `PATCH /files/{id}` and `DELETE /files/{id}`. The `/files/by-url` writes are removed. Existing URLs, paths and bytes stay intact. |
 | Members | Require a fresh login for tokens lacking `sid`. Both APIs return `null` for missing or empty names without rewriting old records. New members still require a name. |
 
+For clients that edit [dictionary metadata](#dictionary-metadata), keep JSON objects distinct from lists when reading and writing `meta`.
+
 ### Identifiers and grants
 
 The first RBAC migration renames built-in permissions in place, preserving IDs, bindings, grants and disabled states. It only renames seeded menus still using their original codes. Customized codes, paths and components are preserved.
 
-| Identifier | v0.6.4 | 1.0.0-rc.1 |
+| Identifier | v0.6.4 | 1.0.0 |
 | --- | --- | --- |
 | Permission | `system.member.reset_password` | `system.member.reset-password` |
 | Permission | `system.member.invalidate_sessions` | `system.member.invalidate-sessions` |
@@ -140,7 +185,8 @@ The second migration separates `PUT /users/{id}/password` from profile editing. 
 
 2. Rehearse the full upgrade on that copy. Check the old and new names, menu codes, seed keys and deletion records. If a migration or seeder reports a collision or ambiguous ownership, stop and resolve it explicitly. Preserve custom records and grants. The two RBAC migrations are forward-only. Each migration commits separately. If the second stops, the renamed identifiers may already be in place. Their `down()` methods leave changes in place. Recovery requires a tested restore with the matching application version.
 3. For the actual upgrade, pause writes, workers and the scheduler, take a final backup, then install the new code with existing keys. Run `php artisan migrate --force` before `php artisan db:seed --force`. Review migration warnings and explicitly grant reset access only to approved roles or users. Verify preserved grants, disabled permissions, menu bindings and file access.
-4. Rebuild configuration and route caches, restart workers and the scheduler, and switch clients with the API. Refresh cached menus and permissions. Test both allowed and denied password resets on the isolated copy. Check login, refresh, list filters and file selection before reopening traffic.
+4. Check for an existing `API_VERSION` override. To use the 1.0.0 contract version, remove the override or set it to `1.0.0`. Rebuild the configuration and route caches. Scramble is a development dependency. Skip its commands on production installations made with `composer install --no-dev`. If Scramble is installed and you previously cached the documentation, run `php artisan scramble:clear --no-interaction` or rebuild the documentation with `php artisan scramble:cache --no-interaction` using the updated environment.
+5. Restart workers and the scheduler, then switch clients with the API. Refresh cached menus and permissions. Test both allowed and denied password resets on the isolated copy. Check login, refresh, list filters and file selection before reopening traffic.
 
 ## Adding a business module
 
@@ -162,6 +208,8 @@ Use separate store and update requests. Check related records inside the write t
 
 - For business dropdowns, filter **both** dictionary levels via `DictionaryType::active()->where('code', $code)->firstOrFail()->items()->active()->get()`.
 - For settings, fetch the active `SystemConfig` row first. Apply a default only if the row is missing. Otherwise call `$config->resolvedValue()` to preserve explicit `null`, `false` and `0`.
+
+Keep the module's migrations, seeder and tests with the application. The [dictionary management tests](tests/Feature/DictionaryManagementTest.php) show how to exercise CRUD through the API. When removing a module, stop registering its routes and seeder, review data retention, then remove only its own menu entries, permissions and grants after checking for shared references. Rolling back the business table leaves seeded roles, menus and assignments in place. Regenerate the contracts and test access again.
 
 ## Production run checklist
 
