@@ -61,11 +61,46 @@ class DictionaryItem extends Model
         }
     }
 
+    public static function decodeStoredJson(string $json, int $depth = 512): mixed
+    {
+        $decoded = json_decode($json, false, $depth);
+        if (json_last_error() !== JSON_ERROR_INVALID_PROPERTY_NAME) {
+            return $decoded;
+        }
+
+        // PHP rejects object keys starting with NUL. Prefix real NUL escapes for decoding,
+        // skipping escaped backslashes so literal "\u0000" strings stay intact.
+        $escaped = strtr($json, ['\\\\' => '\\\\', '\u0000' => '\u0001\u0000']);
+
+        return self::restoreNulKeys(json_decode($escaped, false, $depth));
+    }
+
+    private static function restoreNulKeys(mixed $value): mixed
+    {
+        if (is_string($value)) {
+            return str_replace("\x01\0", "\0", $value);
+        }
+        if (! is_array($value) && ! is_object($value)) {
+            return $value;
+        }
+
+        // Only the objects that actually need NUL keys must become associative arrays.
+        $object = is_object($value);
+        $result = [];
+        foreach ($value as $key => $child) {
+            $key = str_replace("\x01\0", "\0", (string) $key);
+            $object = $object && ! str_starts_with($key, "\0");
+            $result[$key] = self::restoreNulKeys($child);
+        }
+
+        return $object ? (object) $result : $result;
+    }
+
     protected function meta(): Attribute
     {
         // Compare the stored JSON directly so a change between {} and [] is dirty.
         return Attribute::make(
-            get: static fn (?string $value): mixed => $value === null ? null : json_decode($value),
+            get: static fn (?string $value): mixed => $value === null ? null : self::decodeStoredJson($value),
             set: static fn (mixed $value): ?string => $value === null ? null : json_encode($value, JSON_THROW_ON_ERROR),
         )->withoutObjectCaching();
     }
@@ -84,7 +119,7 @@ class DictionaryItem extends Model
     {
         foreach (['attributes', 'old'] as $changeSet) {
             if (isset($properties[$changeSet]['meta'])) {
-                $properties[$changeSet]['meta'] = json_decode($properties[$changeSet]['meta']);
+                $properties[$changeSet]['meta'] = self::decodeStoredJson($properties[$changeSet]['meta']);
             }
         }
 

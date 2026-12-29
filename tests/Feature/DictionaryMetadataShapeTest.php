@@ -86,6 +86,97 @@ class DictionaryMetadataShapeTest extends TestCase
         $this->assertSame($audit, $history->value('properties'));
     }
 
+    public function test_audit_redacts_padded_urls_in_current_and_previous_values_without_trimming_other_text(): void
+    {
+        $this->withToken($this->managerTokenFor(['system.dictionary.create', 'system.dictionary.update', 'system.activity-log.view']));
+        $text = "  keep this text \t";
+        $url = " \thttps://audit-user:private@example.test/image?keep=1&signature=private#token=private&part=2 \n";
+        $safe = 'https://example.test/image?keep=1#part=2';
+        $meta = ['nested' => [['url' => $url, 'text' => $text]]];
+        $created = $this->postJson(route('admin.dictionary-items.store'), [
+            'dictionary_type_id' => DictionaryType::factory()->create()->id, 'name' => 'Image', 'code' => 'image', 'meta' => $meta,
+        ])->assertOk()->assertJsonPath('data.meta', $meta);
+        $id = $created->json('data.id');
+        $this->patchJson(route('admin.dictionary-items.update', $id), ['meta' => $meta + ['revision' => 2]])
+            ->assertOk()->assertJsonPath('data.meta.nested.0.url', $url);
+        $stored = DB::table('dictionary_items')->where('id', $id)->value('meta');
+        $this->assertSame($url, json_decode($stored, true, flags: JSON_THROW_ON_ERROR)['nested'][0]['url']);
+
+        $audits = DB::table('activity_log')->where('subject_type', DictionaryItem::class)->orderBy('id')->pluck('properties');
+        $this->assertCount(2, $audits);
+        foreach ($audits as $index => $raw) {
+            $this->assertStringNotContainsString('private', $raw);
+            $this->assertStringNotContainsString('audit-user', $raw);
+            $properties = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+            $expected = ['url' => $safe, 'text' => $text];
+            $this->assertEquals($expected, $properties['attributes']['meta']['nested'][0]);
+            if ($index === 1) {
+                $this->assertEquals($expected, $properties['old']['meta']['nested'][0]);
+            }
+        }
+
+        $history = DB::table('activity_log')->insertGetId([
+            'log_name' => 'admin', 'description' => 'History', 'subject_type' => DictionaryItem::class, 'subject_id' => $id,
+            'properties' => json_encode(['attributes' => ['meta' => $meta], 'old' => ['meta' => $meta]], JSON_THROW_ON_ERROR),
+        ]);
+        $this->getJson(route('admin.activity-logs.index'))->assertOk()->assertDontSee('private')->assertDontSee('audit-user')
+            ->assertJsonPath('data.0.properties.attributes.meta.nested.0.url', $safe)
+            ->assertJsonPath('data.0.properties.old.meta.nested.0.url', $safe)
+            ->assertJsonPath('data.0.properties.old.meta.nested.0.text', $text);
+        $this->assertStringContainsString('private', DB::table('activity_log')->where('id', $history)->value('properties'));
+    }
+
+    public function test_historical_nul_keys_keep_siblings_and_audit_redaction_but_new_writes_are_rejected(): void
+    {
+        $this->withToken($this->managerTokenFor([
+            'system.dictionary.create', 'system.dictionary.view', 'system.dictionary.update', 'system.activity-log.view',
+        ]));
+        $item = DictionaryItem::factory()->create();
+        $meta = [
+            "\0label" => 1, "\x01\0label" => 3, 'sibling' => 'ok', 'token' => 'hidden',
+            'literal' => '\u0000', 'text' => "a\x01\0b",
+            'empty' => new stdClass, 'map' => (object) ['a', 'b'], 'nested' => [["\0label" => 2]],
+        ];
+        $row = DB::table('dictionary_items')->where('id', $item->id);
+        $row->update(['meta' => json_encode($meta, JSON_THROW_ON_ERROR)]);
+        $properties = ['attributes' => ['meta' => $meta, 'name' => 'History'], 'old' => ['meta' => json_encode($meta, JSON_THROW_ON_ERROR)]];
+        $id = DB::table('activity_log')->insertGetId([
+            'log_name' => 'admin', 'description' => 'Existing', 'subject_type' => $item->getMorphClass(), 'subject_id' => $item->id,
+            'properties' => json_encode($properties, JSON_THROW_ON_ERROR),
+        ]);
+        $history = DB::table('activity_log')->where('id', $id);
+        $before = $row->value('meta');
+        $audit = $history->value('properties');
+        $count = DB::table('activity_log')->count();
+
+        $this->getJson(route('admin.dictionary-items.show', $item))->assertOk()
+            ->assertJsonPath("data.meta.\0label", 1)->assertJsonPath('data.meta.sibling', 'ok')
+            ->assertJsonPath("data.meta.\x01\0label", 3)->assertJsonPath('data.meta.text', "a\x01\0b")
+            ->assertJsonPath('data.meta.literal', '\u0000')->assertJsonPath("data.meta.nested.0.\0label", 2)
+            ->assertSee('"empty":{}', false)->assertSee('"map":{"0":"a","1":"b"}', false);
+        $this->getJson(route('admin.activity-logs.index'))->assertOk()->assertDontSee('hidden')
+            ->assertJsonPath("data.0.properties.attributes.meta.\0label", 1)
+            ->assertJsonPath('data.0.properties.attributes.meta.sibling', 'ok')
+            ->assertJsonPath('data.0.properties.attributes.name', 'History')
+            ->assertJsonPath("data.0.properties.old.meta.\0label", 1);
+
+        $this->postJson(route('admin.dictionary-items.store'), [
+            'dictionary_type_id' => $item->dictionary_type_id, 'name' => 'New', 'code' => 'new', 'meta' => $meta,
+        ])->assertUnprocessable()->assertJsonValidationErrors('meta');
+        $this->patchJson(route('admin.dictionary-items.update', $item), ['meta' => $meta])
+            ->assertUnprocessable()->assertJsonValidationErrors('meta');
+        $this->assertSame($before, $row->value('meta'));
+        $this->assertDatabaseCount('dictionary_items', 1);
+        $this->assertDatabaseCount('activity_log', $count);
+
+        $this->patchJson(route('admin.dictionary-items.update', $item), ['meta' => ['fixed' => true]])->assertOk();
+        $this->getJson(route('admin.activity-logs.index'))->assertOk()->assertDontSee('hidden')
+            ->assertJsonPath("data.0.properties.old.meta.\0label", 1)
+            ->assertJsonPath('data.0.properties.old.meta.sibling', 'ok')
+            ->assertJsonPath('data.0.properties.attributes.meta.fixed', true);
+        $this->assertSame($audit, $history->value('properties'));
+    }
+
     private function assertRoundTrip(int $id, int $typeId, TestResponse $write, mixed $meta): void
     {
         $raw = DB::table('dictionary_items')->where('id', $id)->value('meta');

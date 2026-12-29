@@ -2,6 +2,7 @@
 
 namespace App\Support\Security;
 
+use Illuminate\Support\Str;
 use Illuminate\Support\Uri;
 use stdClass;
 use Throwable;
@@ -53,7 +54,7 @@ class SensitiveDataSanitizer
     private static function sanitizeUrl(string $value): string
     {
         try {
-            $uri = Uri::of($value);
+            $uri = Uri::of(Str::trim($value));
         } catch (Throwable) {
             return $value;
         }

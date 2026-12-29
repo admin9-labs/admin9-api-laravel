@@ -21,7 +21,7 @@ class AdminActivityRecorder
 
         // Keep nested JSON objects intact. Legacy snapshots can occupy all 512 encoding levels.
         $raw = $activity->getAttributes()['properties'] ?? null;
-        $properties = is_string($raw) ? (array) json_decode($raw, false, 513) : [];
+        $properties = is_string($raw) ? (array) DictionaryItem::decodeStoredJson($raw, 513) : [];
         foreach (['attributes', 'old'] as $changeSet) {
             if (isset($properties[$changeSet])) {
                 $properties[$changeSet] = (array) $properties[$changeSet];
