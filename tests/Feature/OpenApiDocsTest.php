@@ -632,6 +632,31 @@ class OpenApiDocsTest extends TestCase
         }
     }
 
+    public function test_each_catalog_documents_its_own_resource_type(): void
+    {
+        $paths = $this->openApiDocument()['paths'];
+
+        foreach ([
+            'users' => 'UserResource',
+            'members' => 'MemberResource',
+            'dictionary-types' => 'DictionaryTypeResource',
+            'dictionary-items' => 'DictionaryItemResource',
+            'system-configs' => 'SystemConfigResource',
+            'activity-logs' => 'ActivityLogResource',
+            'login-logs' => 'LoginLogResource',
+            'roles' => 'RoleResource',
+            'permissions' => 'PermissionResource',
+            'menus' => 'MenuResource',
+            'menus/tree' => 'NavigationMenuResource',
+            'files' => 'FileResource',
+            'file-directories' => 'FileDirectoryResource',
+        ] as $path => $resource) {
+            $schema = $paths[ApiRouting::adminPath('/'.$path)]['get']['responses']['200']['content']['application/json']['schema'];
+            $items = $schema['properties']['data']['items'];
+            $this->assertSame('#/components/schemas/'.$resource, $items['$ref'] ?? $items['allOf'][0]['$ref'] ?? null, $path);
+        }
+    }
+
     public function test_generated_openapi_document_uses_pagination_metadata_for_paginated_admin_indexes(): void
     {
         $document = $this->openApiDocument();
@@ -639,6 +664,7 @@ class OpenApiDocsTest extends TestCase
         foreach ([
             ApiRouting::adminPath('/users'),
             ApiRouting::adminPath('/members'),
+            ApiRouting::adminPath('/files'),
             ApiRouting::adminPath('/dictionary-types'),
             ApiRouting::adminPath('/dictionary-items'),
             ApiRouting::adminPath('/system-configs'),
@@ -711,6 +737,7 @@ class OpenApiDocsTest extends TestCase
             ApiRouting::adminPath('/permissions'),
             ApiRouting::adminPath('/menus'),
             ApiRouting::adminPath('/menus/tree'),
+            ApiRouting::adminPath('/file-directories'),
         ] as $path) {
             $schema = $document['paths'][$path]['get']['responses']['200']['content']['application/json']['schema'];
 

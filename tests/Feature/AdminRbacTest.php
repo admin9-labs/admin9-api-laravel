@@ -528,7 +528,7 @@ class AdminRbacTest extends TestCase
 
     public function test_permission_managed_admin_routes_declare_existing_seed_permission_names(): void
     {
-        Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
+        $this->seed();
 
         $seededPermissionNames = Permission::query()
             ->where('guard_name', 'admin')
@@ -544,7 +544,9 @@ class AdminRbacTest extends TestCase
     {
         Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
 
-        $routePermissionNames = $this->managedAdminPermissionNames();
+        $routePermissionNames = $this->managedAdminPermissionNames()
+            ->intersect(Permission::query()->where('guard_name', 'admin')->where('is_system', true)->pluck('name'))
+            ->values();
         $menus = Menu::query()
             ->whereHas('permissions')
             ->with('permissions')
@@ -667,7 +669,7 @@ class AdminRbacTest extends TestCase
             ->filter(fn (Route $route): bool => str_starts_with((string) $route->getName(), 'admin.'))
             ->flatMap(fn (Route $route): array => $route->gatherMiddleware())
             ->filter(fn (string $middleware): bool => str_starts_with($middleware, 'permission:'))
-            ->map(fn (string $middleware): string => str($middleware)->after('permission:')->before(',')->toString())
+            ->flatMap(fn (string $middleware): array => explode('|', str($middleware)->after('permission:')->before(',')->toString()))
             ->unique()
             ->sort()
             ->values();

@@ -7,7 +7,7 @@ use App\Http\Requests\Admin\StoreMenuRequest;
 use App\Http\Requests\Admin\UpdateMenuRequest;
 use App\Http\Resources\Admin\MenuResource;
 use App\Http\Resources\Admin\MenuResourceCollection;
-use App\Http\Resources\Admin\NavigationMenuResource;
+use App\Http\Resources\Admin\NavigationMenuResourceCollection;
 use App\Models\Menu;
 use App\Models\Permission;
 use App\Support\Admin\AdminPermissionChecker;
@@ -20,7 +20,6 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use Mitoop\Http\Resources\ResourceCollection;
 
 class MenuController extends Controller
 {
@@ -42,10 +41,8 @@ class MenuController extends Controller
 
     /**
      * Return the complete bounded visible menu tree for admin shell navigation.
-     *
-     * @return ResourceCollection<NavigationMenuResource>
      */
-    public function tree(Request $request): ResourceCollection
+    public function tree(Request $request): NavigationMenuResourceCollection
     {
         $menus = Menu::query()
             ->active()
@@ -60,7 +57,7 @@ class MenuController extends Controller
             fn (Menu $menu): bool => $this->canViewMenu($menu, $user)
         );
 
-        return NavigationMenuResource::collection($this->toTree($filteredMenus));
+        return new NavigationMenuResourceCollection($this->toTree($filteredMenus));
     }
 
     /**

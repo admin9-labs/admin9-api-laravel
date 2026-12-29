@@ -3346,7 +3346,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "`ResourceCollection`",
+                        "description": "`NavigationMenuResourceCollection`",
                         "content": {
                             "application/json": {
                                 "schema": {
