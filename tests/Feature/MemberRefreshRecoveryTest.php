@@ -9,6 +9,7 @@ use App\Models\MemberAuthSession;
 use App\Models\MemberTokenRefresh;
 use App\Models\User;
 use App\Support\ApiRouting;
+use App\Support\Auth\MemberSessionManager;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -31,16 +32,54 @@ class MemberRefreshRecoveryTest extends TestCase
         $this->failResponseReadOnce();
         $member = Member::factory()->create();
         $payload = ['account' => $member->email, 'password' => 'password'];
+        $this->assertDatabaseCount(MemberAuthSession::class, 0);
         $this->postJson(route('member.auth.login'), $payload)
             ->assertInternalServerError()->assertHeaderMissing('Retry-After')->assertJsonMissingPath('data.access_token');
 
+        $this->assertDatabaseCount(MemberAuthSession::class, 0);
         $this->assertNull($member->fresh()->last_login_at);
+        $this->assertNull($member->fresh()->last_login_ip);
         $success = LoginLog::query()->where(['guard' => 'member', 'event' => 'login', 'successful' => true]);
         $this->assertSame(0, $success->count());
 
         $login = $this->postJson(route('member.auth.login'), $payload)->assertOk();
         $login->assertJsonPath('data.member.last_login_at', $member->fresh()->last_login_at->format('Y-m-d H:i:s'));
         $this->assertSame($login->json('request_id'), $success->sole()->request_id);
+        $session = MemberAuthSession::query()->sole();
+        $this->assertSame($member->id, $session->member_id);
+        $this->assertNull($session->revoked_at);
+        $this->assertTrue($session->expires_at->isFuture());
+        $this->getJson(route('member.auth.me'), $this->headers($login->json('data.access_token')))->assertOk();
+    }
+
+    public function test_failed_login_response_leaves_an_existing_session_and_login_information_unchanged(): void
+    {
+        $this->freezeTime();
+        $this->failResponseReadOnce();
+        $member = Member::factory()->create(['last_login_at' => now()->subDay(), 'last_login_ip' => '192.0.2.1']);
+        $token = app(MemberSessionManager::class)->login($member, ['password' => 'password'])['token'];
+        $original = MemberAuthSession::query()->sole();
+        $before = $member->refresh()->getAttributes();
+        $this->travel(10)->seconds();
+
+        $payload = ['account' => $member->email, 'password' => 'password'];
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.7'])
+            ->postJson(route('member.auth.login'), $payload)
+            ->assertInternalServerError()->assertJsonMissingPath('data.access_token');
+
+        $this->assertSame($before, $member->refresh()->getAttributes());
+        $this->assertDatabaseCount(MemberAuthSession::class, 1);
+        $this->assertSame($original->getAttributes(), MemberAuthSession::query()->sole()->getAttributes());
+        $success = LoginLog::query()->where(['guard' => 'member', 'event' => 'login', 'successful' => true]);
+        $this->assertSame(0, $success->count());
+        $this->getJson(route('member.auth.me'), $this->headers($token))->assertOk();
+
+        $retry = $this->postJson(route('member.auth.login'), $payload)->assertOk();
+        $this->assertSame($retry->json('request_id'), $success->sole()->request_id);
+        $this->assertSame(2, MemberAuthSession::query()->whereNull('revoked_at')->where('expires_at', '>', now())->count());
+        $this->assertSame($original->getAttributes(), $original->fresh()->getAttributes());
+        $this->postJson(route('member.auth.logout'), headers: $this->headers($retry->json('data.access_token')))->assertOk();
+        $this->getJson(route('member.auth.me'), $this->headers($token))->assertOk();
     }
 
     public function test_refresh_only_logs_the_successful_retry_when_response_construction_fails(): void

@@ -14,6 +14,7 @@ use App\Support\Auth\RefreshJwtToken;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use PHPOpenSourceSaver\JWTAuth\JWT;
 use PHPOpenSourceSaver\JWTAuth\Token;
@@ -50,26 +51,28 @@ class AuthController extends Controller
 
         $credentials = [$identifierField => $account, 'password' => $validated['password']];
 
-        $started = $member === null ? null : $this->sessions->login($member, $credentials);
-        if ($started === null) {
-            $this->loginLogRecorder->record($request, 'member', 'login', false, $account, $member, 'Invalid credentials');
+        return DB::transaction(function () use ($member, $credentials, $request, $account): JsonResponse {
+            $started = $member === null ? null : $this->sessions->login($member, $credentials);
+            if ($started === null) {
+                $this->loginLogRecorder->record($request, 'member', 'login', false, $account, $member, 'Invalid credentials');
 
-            return $this->error(
-                'Invalid credentials',
-                code: Response::HTTP_UNAUTHORIZED,
-                status: Response::HTTP_UNAUTHORIZED,
-            );
-        }
+                return $this->error(
+                    'Invalid credentials',
+                    code: Response::HTTP_UNAUTHORIZED,
+                    status: Response::HTTP_UNAUTHORIZED,
+                );
+            }
 
-        $token = $started['token'];
-        $member = $started['member'];
+            $token = $started['token'];
+            $member = $started['member'];
 
-        $member->forceFill(['last_login_at' => now(), 'last_login_ip' => $request->ip()]);
-        $response = $this->success($this->tokenPayload($token, $member));
-        $member->save();
-        $this->loginLogRecorder->record($request, 'member', 'login', true, $account, $member);
+            $member->forceFill(['last_login_at' => now(), 'last_login_ip' => $request->ip()]);
+            $response = $this->success($this->tokenPayload($token, $member));
+            $member->save();
+            $this->loginLogRecorder->record($request, 'member', 'login', true, $account, $member);
 
-        return $response;
+            return $response;
+        }, attempts: 3);
     }
 
     public function me(Request $request): JsonResponse
