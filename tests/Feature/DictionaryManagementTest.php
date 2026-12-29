@@ -21,6 +21,7 @@ use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
@@ -175,13 +176,40 @@ class DictionaryManagementTest extends TestCase
         $this->assertSame($sourceType->id, $movingItem->refresh()->dictionary_type_id);
     }
 
+    #[TestWith(['POST', '{"overflow":1e400}'])]
+    #[TestWith(['POST', '[false,{"nested":[-1e400]}]'])]
+    #[TestWith(['PATCH', '[1e400]'])]
+    #[TestWith(['PATCH', '{"nested":{"overflow":-1e400}}'])]
+    public function test_unencodable_meta_is_rejected_before_writing_or_auditing(string $method, string $meta): void
+    {
+        $token = $this->managerTokenFor(['system.dictionary.create', 'system.dictionary.update']);
+        $item = DictionaryItem::factory()->create(['meta' => ['keep' => true]])->refresh();
+        $before = $item->getAttributes();
+        $auditCount = Activity::count();
+        $path = $method === 'POST' ? route('admin.dictionary-items.store') : route('admin.dictionary-items.update', $item);
+        $fields = $method === 'POST' ? '"name":"New","code":"new","dictionary_type_id":'.$item->dictionary_type_id.',' : '';
+
+        $this->call($method, $path, server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_AUTHORIZATION' => 'Bearer '.$token,
+        ], content: '{'.$fields.'"meta":'.$meta.'}')
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 422)
+            ->assertJsonValidationErrors('meta');
+
+        $this->assertDatabaseCount('dictionary_items', 1);
+        $this->assertSame($before, $item->refresh()->getAttributes());
+        $this->assertDatabaseCount('activity_log', $auditCount);
+    }
+
     public function test_dictionary_item_meta_accepts_objects_lists_empty_arrays_and_null(): void
     {
         $token = $this->managerTokenFor(['system.dictionary.create', 'system.dictionary.update', 'system.dictionary.view']);
         $headers = ['Authorization' => 'Bearer '.$token];
         $type = DictionaryType::factory()->create();
 
-        foreach ([['color' => 'green', 'nested' => ['enabled' => true]], ['green', 7, null, ['enabled' => true]], [], null] as $index => $meta) {
+        foreach ([['color' => 'green', 'nested' => ['enabled' => true]], ['green', 7, null, ['enabled' => true]], ['enabled' => false, 'nested' => [0, 1.25, null]], [], null] as $index => $meta) {
             $response = $this->postJson(ApiRouting::adminPath('/dictionary-items'), [
                 'dictionary_type_id' => $type->id,
                 'name' => 'Metadata shape',
