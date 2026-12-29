@@ -6,7 +6,6 @@ use App\Exceptions\FileDirectoryNotEmptyException;
 use App\Models\FileDirectory;
 use App\Models\User;
 use App\Support\Audit\SecurityActivityRecorder;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -66,11 +65,7 @@ class ManageFileDirectory
     {
         try {
             DB::transaction(function () use ($actor, $directory): void {
-                $lockedDirectory = FileDirectory::query()->lockForUpdate()->find($directory->getKey());
-
-                if (! $lockedDirectory instanceof FileDirectory) {
-                    throw (new ModelNotFoundException)->setModel(FileDirectory::class, [$directory->getKey()]);
-                }
+                $lockedDirectory = FileDirectory::query()->lockForUpdate()->findOrFail($directory->getKey());
 
                 if ($lockedDirectory->children()->exists() || $lockedDirectory->files()->exists()) {
                     throw new FileDirectoryNotEmptyException;

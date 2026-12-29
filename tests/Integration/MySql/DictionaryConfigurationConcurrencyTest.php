@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
+use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
 use Tests\Support\MySqlConcurrencyDatabaseGuard;
@@ -71,6 +72,24 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
             $this->assertDictionaryDeletionRace($results);
             $this->assertModelExists($item);
             $this->assertSame($results[1]['status'] === 200 ? $target->id : $sourceId, $item->fresh()->dictionary_type_id);
+        }
+    }
+
+    public function test_concurrent_dictionary_item_deletions_write_a_single_audit(): void
+    {
+        $token = $this->managerTokenFor(['system.dictionary.delete']);
+
+        foreach (range(1, $this->rounds()) as $round) {
+            $item = DictionaryItem::factory()->create();
+            $request = ['method' => 'DELETE', 'path' => '/admin/dictionary-items/'.$item->id, 'payload' => []];
+
+            $results = $this->raceRequests($item, $token, [$request, $request]);
+
+            $statuses = array_column($results, 'status');
+            sort($statuses);
+            $this->assertSame([200, 404], $statuses, json_encode($results, JSON_THROW_ON_ERROR));
+            $this->assertModelMissing($item);
+            $this->assertSame(1, Activity::query()->forSubject($item)->where('event', 'deleted')->count());
         }
     }
 

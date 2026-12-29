@@ -80,8 +80,8 @@ class DictionaryItemController extends Controller
     public function destroy(DictionaryItem $dictionaryItem): JsonResponse
     {
         DB::transaction(function () use ($dictionaryItem): void {
-            $dictionaryItem->delete();
-        });
+            DictionaryItem::query()->lockForUpdate()->findOrFail($dictionaryItem->getKey())->delete();
+        }, attempts: 3);
 
         return $this->success(message: 'deleted');
     }

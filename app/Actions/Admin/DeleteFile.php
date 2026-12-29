@@ -86,15 +86,7 @@ class DeleteFile
         ?string $activeDeletionToken = null,
         bool $recovered = false,
     ): void {
-        try {
-            $fileExists = $filesystem->exists($lockedFile->path);
-        } catch (Throwable $exception) {
-            if (! $recovered) {
-                $this->restoreVisibleMetadata($lockedFile, $deletionToken);
-            }
-            $this->logFailure($lockedFile, $exception::class, 'filesystem_inspection');
-            throw new FileDeleteFailedException;
-        }
+        $fileExists = $this->fileExists($filesystem, $lockedFile);
 
         if ($activeDeletionToken !== null) {
             if ($fileExists) {
@@ -205,39 +197,37 @@ class DeleteFile
             && $file->created_at?->isAfter(now()->subMinutes(File::PENDING_UPLOAD_LEASE_MINUTES));
     }
 
+    private function fileExists(Filesystem $filesystem, File $file): bool
+    {
+        try {
+            return $filesystem->exists($file->path);
+        } catch (Throwable $exception) {
+            $this->logFailure($file, $exception::class, 'filesystem_inspection');
+            throw new FileDeleteFailedException;
+        }
+    }
+
     private function deletePhysicalFile(Filesystem $filesystem, File $file, string $deletionToken, bool $recovered): bool
     {
         try {
-            $deleted = $filesystem->delete($file->path);
-
-            if (! $deleted) {
-                $deleted = ! $filesystem->exists($file->path);
+            if ($filesystem->delete($file->path)) {
+                return true;
             }
+            $failure = 'delete_returned_false';
         } catch (Throwable $exception) {
-            try {
-                $deleted = ! $filesystem->exists($file->path);
-            } catch (Throwable) {
-                $deleted = false;
-            }
-
-            if (! $deleted) {
-                if (! $recovered) {
-                    $this->restoreVisibleMetadata($file, $deletionToken);
-                }
-                $this->logFailure($file, $exception::class, 'physical_delete');
-
-                return false;
-            }
+            $failure = $exception::class;
         }
 
-        if (! $deleted) {
-            if (! $recovered) {
-                $this->restoreVisibleMetadata($file, $deletionToken);
-            }
-            $this->logFailure($file, 'delete_returned_false', 'physical_delete');
+        if (! $this->fileExists($filesystem, $file)) {
+            return true;
         }
 
-        return $deleted;
+        if (! $recovered) {
+            $this->restoreVisibleMetadata($file, $deletionToken);
+        }
+        $this->logFailure($file, $failure, 'physical_delete');
+
+        return false;
     }
 
     private function finalizeDeletion(File $file, ?User $actor, string $deletionToken, bool $recovered): bool

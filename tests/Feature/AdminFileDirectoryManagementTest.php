@@ -9,6 +9,7 @@ use App\Support\FileUploadPolicy;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
@@ -36,6 +37,21 @@ class AdminFileDirectoryManagementTest extends TestCase
         $this->postJson(ApiRouting::path('/admin/file-directories'), ['name' => 'Third', 'parent_id' => $childId], $headers)
             ->assertUnprocessable()->assertJsonValidationErrors('parent_id');
         $this->getJson(ApiRouting::path('/admin/file-directories'), $headers)->assertOk()->assertJsonCount(3, 'data');
+    }
+
+    public function test_directory_deleted_after_binding_returns_404_without_a_second_audit(): void
+    {
+        $headers = $this->headersFor(['system.file.delete']);
+        $directory = FileDirectory::factory()->create();
+        Event::listen('eloquent.retrieved: '.FileDirectory::class, static function () use ($directory): void {
+            $directory->delete();
+        });
+
+        $this->deleteJson(ApiRouting::adminPath('/file-directories/'.$directory->id), [], $headers)
+            ->assertNotFound();
+
+        $this->assertModelMissing($directory);
+        $this->assertSame(0, Activity::query()->where('event', 'file_directory_deleted')->count());
     }
 
     public function test_nonempty_directories_are_rejected_and_empty_directories_can_be_deleted(): void
@@ -167,18 +183,26 @@ class AdminFileDirectoryManagementTest extends TestCase
         $this->assertSame($directory->id, $audits[0]->properties['directory_id']);
         $this->assertSame($directory->id, $audits[1]->properties['previous_directory_id']);
         $this->assertNull($audits[1]->properties['directory_id']);
-        $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), [], $headers)->assertUnprocessable();
-        $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => 999999], $headers)->assertUnprocessable();
+        $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), [], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('directory_id');
+        $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => 999999], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('directory_id');
     }
 
-    public function test_pending_failed_and_deleting_files_cannot_move(): void
+    public function test_moving_pending_failed_and_deleting_files_returns_409_without_changing_directories(): void
     {
         $headers = $this->headersFor(['system.file.update']);
+        $directory = FileDirectory::factory()->create();
         foreach ([['status' => 'pending'], ['status' => 'failed'], ['deletion_token' => fake()->uuid()]] as $attributes) {
-            $file = File::factory()->create($attributes);
+            $file = File::factory()->create(['directory_id' => $directory->id, ...$attributes]);
             $this->patchJson(ApiRouting::path('/admin/files/'.$file->id), ['directory_id' => null], $headers)
-                ->assertUnprocessable()->assertJsonValidationErrors('file');
+                ->assertConflict()
+                ->assertJsonPath('code', 409)
+                ->assertJsonPath('message', 'Only ready files without a pending deletion can be moved.')
+                ->assertJsonCount(0, 'errors');
+            $this->assertSame($directory->id, $file->refresh()->directory_id);
         }
+        $this->assertSame(0, Activity::query()->where('event', 'file_moved')->count());
     }
 
     public function test_retired_url_operations_return_404_without_touching_metadata_bytes_or_audits(): void

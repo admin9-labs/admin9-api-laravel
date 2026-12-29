@@ -358,6 +358,37 @@ class DictionaryManagementTest extends TestCase
         $this->assertModelExists($type);
     }
 
+    public function test_dictionary_item_deleted_after_binding_returns_404_without_a_duplicate_audit(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.dictionary.delete'])];
+        $item = DictionaryItem::factory()->create();
+        Event::listen('eloquent.retrieved: '.DictionaryItem::class, static function () use ($item): void {
+            $item->delete();
+        });
+
+        $this->deleteJson(ApiRouting::adminPath('/dictionary-items/'.$item->id), [], $headers)
+            ->assertNotFound();
+
+        $this->assertModelMissing($item);
+        $this->assertSame(1, Activity::query()->forSubject($item)->where('event', 'deleted')->count());
+    }
+
+    public function test_dictionary_item_deletion_audits_the_latest_name_inside_the_transaction(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.dictionary.delete'])];
+        $item = DictionaryItem::factory()->create(['name' => 'Original']);
+        Event::listen(TransactionBeginning::class, static function () use ($item): void {
+            DictionaryItem::query()->whereKey($item->id)->update(['name' => 'Latest']);
+        });
+
+        $this->deleteJson(ApiRouting::adminPath('/dictionary-items/'.$item->id), [], $headers)
+            ->assertOk();
+
+        $this->assertModelMissing($item);
+        $audit = Activity::query()->forSubject($item)->where('event', 'deleted')->sole();
+        $this->assertSame('Latest', $audit->properties['old']['name']);
+    }
+
     public function test_dictionary_item_rejects_nested_type_ids_without_server_errors(): void
     {
         $token = $this->managerTokenFor(['system.dictionary.create', 'system.dictionary.update']);
