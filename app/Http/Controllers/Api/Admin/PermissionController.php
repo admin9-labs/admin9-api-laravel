@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\UpdatePermissionRequest;
 use App\Http\Resources\Admin\PermissionResource;
 use App\Http\Resources\Admin\PermissionResourceCollection;
 use App\Models\Permission;
+use App\Support\Admin\UniqueField;
 use App\Support\Audit\AdminActivityRecorder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -47,7 +48,7 @@ class PermissionController extends Controller
         $validated = $request->validated();
 
         $permission = DB::transaction(function () use ($validated): Permission {
-            $permission = Permission::query()->create($this->permissionAttributes($validated, creating: true));
+            $permission = UniqueField::save(new Permission($this->permissionAttributes($validated, creating: true)), 'name', 'guard_name');
 
             $this->activityRecorder->record($permission, 'created', [
                 'attributes' => $this->auditableAttributes($permission),
@@ -93,7 +94,7 @@ class PermissionController extends Controller
             }
 
             if ($attributes !== []) {
-                $permission->update($attributes);
+                UniqueField::save($permission->fill($attributes), 'name', 'guard_name');
             }
 
             $this->activityRecorder->record($permission, 'updated', [

@@ -12,6 +12,7 @@ use App\Models\Menu;
 use App\Models\Permission;
 use App\Support\Admin\AdminPermissionChecker;
 use App\Support\Admin\MenuHierarchyValidator;
+use App\Support\Admin\UniqueField;
 use App\Support\Audit\AdminActivityRecorder;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\JsonResponse;
@@ -81,7 +82,7 @@ class MenuController extends Controller
                 $parentId === null ? null : (int) $parentId,
             );
 
-            $menu = Menu::query()->create($validated);
+            $menu = UniqueField::save(new Menu($validated), 'code');
             $this->syncPermissions($menu, $permissionIds);
             $menu->load('permissions');
 
@@ -136,7 +137,7 @@ class MenuController extends Controller
                 $menu = Menu::query()->whereKey($menu->getKey())->lockForUpdate()->firstOrFail();
             }
 
-            $menu->update($validated);
+            UniqueField::save($menu->fill($validated), 'code');
             $menu->load('permissions');
 
             if ($permissionIds !== null) {

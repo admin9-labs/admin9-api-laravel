@@ -9,6 +9,7 @@ use App\Http\Resources\Admin\RoleResource;
 use App\Http\Resources\Admin\RoleResourceCollection;
 use App\Models\Permission;
 use App\Support\Admin\ReservedAdminRole;
+use App\Support\Admin\UniqueField;
 use App\Support\Audit\AdminActivityRecorder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -102,13 +103,13 @@ class RoleController extends Controller
 
             $properties = [];
             if ($role === null) {
-                $role = Role::query()->create(['name' => $attributes['name'], 'guard_name' => 'admin']);
+                $role = UniqueField::save(new Role(['name' => $attributes['name'], 'guard_name' => 'admin']), 'name', 'guard_name');
                 $event = 'created';
             } else {
                 $role = $this->lockRoleForUpdate($role)->load('permissions');
                 $properties['old'] = $this->auditAttributes($role);
                 if (isset($attributes['name'])) {
-                    $role->update(['name' => $attributes['name']]);
+                    UniqueField::save($role->fill(['name' => $attributes['name']]), 'name', 'guard_name');
                 }
                 $event = 'updated';
             }

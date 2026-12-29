@@ -12,6 +12,7 @@ use Database\Seeders\AdminAuditLogMenuSeeder;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use PHPOpenSourceSaver\JWTAuth\JWTGuard;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
@@ -67,13 +68,70 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 ],
             );
 
-            $this->assertSerializedOutcome($results, 'last active super-admin cannot be disabled');
+            $this->assertSerializedOutcome($results, 409, 'last active super-admin cannot be disabled');
             $this->assertCount(1, $this->activeSuperAdminIds());
             $this->assertSame(1, User::query()
                 ->whereKey([$firstSuperAdmin->id, $secondSuperAdmin->id])
                 ->where('is_active', true)
                 ->count());
         }
+    }
+
+    public function test_revoking_super_admin_while_reserved_account_writes_wait_returns_422_without_mutation_or_audit(): void
+    {
+        foreach (range(1, $this->rounds()) as $round) {
+            $this->resetDatabase();
+            $this->createPermission('system.user.update');
+            $this->createPermission('system.user.delete');
+            $this->createPermission('system.user.reset-password');
+            $actor = $this->createSuperAdmin('revoked-admin@example.com');
+            $target = $this->createSuperAdmin('protected-admin@example.com');
+            $this->createSuperAdmin('remaining-admin@example.com');
+            $token = $this->tokenFor($actor);
+            $url = ApiRouting::adminPath("/users/{$target->id}");
+            $auditCount = DB::table('activity_log')->count();
+
+            $results = $this->raceRequests(
+                scenario: "revoke-super-admin-round-{$round}",
+                targetIds: [$actor->id, $target->id],
+                requests: [
+                    $this->request('PATCH', $url, $token, ['email' => 'denied@example.com']),
+                    $this->request('DELETE', $url, $token),
+                    $this->request('PUT', $url.'/password', $token, [
+                        'password' => 'denied-change',
+                        'password_confirmation' => 'denied-change',
+                    ]),
+                ],
+                revokeSuperAdmin: $actor,
+            );
+
+            foreach ($results as $result) {
+                $this->assertSame(422, $result['status']);
+                $this->assertSame('Only super-admin users may manage accounts with reserved admin roles.', $result['body']['errors']['user'][0] ?? null);
+            }
+            $this->assertFalse($actor->fresh()->hasRole('super-admin'));
+            $this->assertTrue($target->refresh()->hasRole('super-admin'));
+            $this->assertSame('protected-admin@example.com', $target->email);
+            $this->assertSame(1, $target->auth_version);
+            $this->assertTrue(Hash::check('password', $target->password));
+            $this->assertDatabaseCount('activity_log', $auditCount);
+        }
+    }
+
+    public function test_collation_equivalent_role_does_not_authorize_reserved_account_writes(): void
+    {
+        $this->resetDatabase();
+        $actor = User::factory()->create();
+        $actor->assignRole(Role::findOrCreate('Super-Admin', 'admin'));
+        $actor->givePermissionTo($this->createPermission('system.user.delete'));
+        $target = User::factory()->create();
+        $target->assignRole(Role::findOrCreate('system-admin', 'admin'));
+
+        $this->deleteJson(ApiRouting::adminPath("/users/{$target->id}"), [], ['Authorization' => 'Bearer '.$this->tokenFor($actor)])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('user');
+
+        $this->assertModelExists($target);
     }
 
     public function test_case_insensitive_reserved_role_names_cannot_elevate_an_ordinary_admin(): void
@@ -125,7 +183,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 ],
             );
 
-            $this->assertSerializedOutcome($results, 'last active super-admin cannot be deleted');
+            $this->assertSerializedOutcome($results, 409, 'last active super-admin cannot be deleted');
             $this->assertCount(1, $this->activeSuperAdminIds());
             $this->assertSame(1, User::query()
                 ->whereKey([$firstSuperAdmin->id, $secondSuperAdmin->id])
@@ -153,7 +211,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 ],
             );
 
-            $this->assertSerializedOutcome($results, 'last active super-admin cannot lose the super-admin role');
+            $this->assertSerializedOutcome($results, 409, 'last active super-admin cannot lose the super-admin role');
             $this->assertCount(1, $this->activeSuperAdminIds());
             $this->assertSame(2, User::query()
                 ->whereKey([$firstSuperAdmin->id, $secondSuperAdmin->id])
@@ -402,6 +460,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
 
             $this->assertSerializedOutcome(
                 $results,
+                422,
                 strtolower(MenuHierarchyValidator::DESCENDANT_PARENT_MESSAGE),
             );
             $rejection = collect($results)->firstWhere('status', 422);
@@ -691,8 +750,13 @@ class AdminSuperAdminConcurrencyTest extends TestCase
      * @param  array<int, array{method: string, uri: string, token: string, payload: array<string, mixed>}>  $requests
      * @return array<int, array{status: int, body: array<string, mixed>, connection_id: int}>
      */
-    private function raceRequests(string $scenario, array $targetIds, array $requests, ?Role $role = null): array
-    {
+    private function raceRequests(
+        string $scenario,
+        array $targetIds,
+        array $requests,
+        ?Role $role = null,
+        ?User $revokeSuperAdmin = null,
+    ): array {
         $connection = DB::connection();
         $temporaryDirectory = $this->createTemporaryDirectory($scenario);
         $processes = [];
@@ -731,9 +795,10 @@ class AdminSuperAdminConcurrencyTest extends TestCase
             }
 
             $workerConnectionIds = $this->waitForReadyWorkers($processes);
-            $this->assertCount(3, array_unique([$parentConnectionId, ...$workerConnectionIds]));
+            $this->assertCount(count($requests) + 1, array_unique([$parentConnectionId, ...$workerConnectionIds]));
             $this->waitForLockWaits($connection, $workerConnectionIds, $processes);
 
+            $revokeSuperAdmin?->removeRole(ReservedAdminRole::SUPER_ADMIN);
             $connection->commit();
 
             return $this->waitForResults($processes);
@@ -972,10 +1037,9 @@ class AdminSuperAdminConcurrencyTest extends TestCase
             }
         } while ($this->pollUntil($deadline));
 
-        $processList = $connection->select(
-            'select id, command, time, state, info from information_schema.processlist where id in (?, ?)',
-            $workerConnectionIds,
-        );
+        $processList = $connection->table('information_schema.processlist')
+            ->whereIn('id', $workerConnectionIds)
+            ->get(['id', 'command', 'time', 'state', 'info']);
 
         $this->fail('Workers did not enter MySQL lock wait before timeout: '.json_encode([
             'processlist' => $processList,
@@ -992,16 +1056,12 @@ class AdminSuperAdminConcurrencyTest extends TestCase
      */
     private function lockWaitingConnectionIds(Connection $connection, array $workerConnectionIds): array
     {
-        $rows = $connection->select(
-            <<<'SQL'
-                select distinct requesting_thread.processlist_id as connection_id
-                from performance_schema.data_lock_waits as lock_wait
-                inner join performance_schema.threads as requesting_thread
-                    on requesting_thread.thread_id = lock_wait.requesting_thread_id
-                where requesting_thread.processlist_id in (?, ?)
-                SQL,
-            $workerConnectionIds,
-        );
+        $rows = $connection->table('performance_schema.data_lock_waits as lock_wait')
+            ->join('performance_schema.threads as requesting_thread', 'requesting_thread.thread_id', '=', 'lock_wait.requesting_thread_id')
+            ->whereIn('requesting_thread.processlist_id', $workerConnectionIds)
+            ->distinct()
+            ->get(['requesting_thread.processlist_id as connection_id'])
+            ->all();
 
         return $this->sortedIntegers(array_map(
             fn (object $row): int => (int) $row->connection_id,
@@ -1110,19 +1170,19 @@ class AdminSuperAdminConcurrencyTest extends TestCase
     /**
      * @param  array<int, array{status: int, body: array<string, mixed>, connection_id: int}>  $results
      */
-    private function assertSerializedOutcome(array $results, string $expectedValidationMessage): void
+    private function assertSerializedOutcome(array $results, int $expectedStatus, string $expectedMessage): void
     {
         $statuses = array_column($results, 'status');
         sort($statuses);
 
-        $this->assertSame([200, 422], $statuses);
+        $this->assertSame([200, $expectedStatus], $statuses);
 
-        $rejection = collect($results)->firstWhere('status', 422);
+        $rejection = collect($results)->firstWhere('status', $expectedStatus);
         $this->assertIsArray($rejection);
         $this->assertFalse($rejection['body']['success'] ?? null);
-        $this->assertSame(422, $rejection['body']['code'] ?? null);
+        $this->assertSame($expectedStatus, $rejection['body']['code'] ?? null);
         $this->assertStringContainsString(
-            $expectedValidationMessage,
+            $expectedMessage,
             strtolower(json_encode($rejection['body'], JSON_THROW_ON_ERROR)),
         );
     }

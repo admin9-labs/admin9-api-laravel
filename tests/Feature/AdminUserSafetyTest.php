@@ -6,6 +6,10 @@ use App\Http\Middleware\EnsureAccountIsActive;
 use App\Models\User;
 use App\Support\ApiRouting;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
+use PHPUnit\Framework\Attributes\TestWith;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
 use Tests\TestCase;
@@ -47,6 +51,23 @@ class AdminUserSafetyTest extends TestCase
         $this->assertModelExists($user);
     }
 
+    public function test_last_super_admin_self_disable_and_delete_remain_422(): void
+    {
+        $this->createPermission('system.user.update');
+        $this->createPermission('system.user.delete');
+        $actor = $this->createSuperAdmin('self-super-admin@example.com');
+        $headers = ['Authorization' => 'Bearer '.$this->adminTokenFor($actor)];
+
+        $this->patchJson(route('admin.users.update', $actor), ['is_active' => false], $headers)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('is_active');
+        $this->deleteJson(route('admin.users.destroy', $actor), [], $headers)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('user');
+
+        $this->assertTrue($actor->refresh()->is_active);
+    }
+
     public function test_last_active_super_admin_cannot_be_disabled_or_deleted(): void
     {
         $this->createPermission('system.user.update');
@@ -61,14 +82,16 @@ class AdminUserSafetyTest extends TestCase
         $this->patchJson(ApiRouting::path('/admin/users/').$superAdmin->id, [
             'is_active' => false,
         ], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 409)
+            ->assertJsonPath('message', 'The last active super-admin cannot be disabled.');
 
         $this->deleteJson(ApiRouting::path('/admin/users/').$superAdmin->id, [], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 409)
+            ->assertJsonPath('message', 'The last active super-admin cannot be deleted.');
 
         $this->assertTrue($superAdmin->refresh()->is_active);
         $this->assertModelExists($superAdmin);
@@ -146,6 +169,90 @@ class AdminUserSafetyTest extends TestCase
         $this->assertModelExists($superAdmin);
         $this->assertNotSame('Changed System Admin', $systemAdmin->refresh()->name);
         $this->assertModelExists($systemAdmin);
+    }
+
+    /**
+     * @param  array<string, string>  $payload
+     */
+    #[TestWith(['system.user.update', 'PATCH', 'admin.users.update', ['email' => 'denied@example.com']], 'profile')]
+    #[TestWith(['system.user.delete', 'DELETE', 'admin.users.destroy', []], 'delete')]
+    #[TestWith(['system.user.reset-password', 'PUT', 'admin.users.password.update', [
+        'password' => 'denied-change',
+        'password_confirmation' => 'denied-change',
+    ]], 'password')]
+    public function test_losing_super_admin_after_authorization_returns_422_without_mutation_or_audit(
+        string $permission,
+        string $method,
+        string $route,
+        array $payload,
+    ): void {
+        $this->createPermission($permission);
+        $actor = $this->createSuperAdmin('revoked-admin@example.com');
+        $target = $this->createSuperAdmin('protected-admin@example.com');
+        $this->createSuperAdmin('remaining-admin@example.com');
+        $token = $this->adminTokenFor($actor);
+        $auditCount = Activity::query()->count();
+
+        Gate::after(static function (User $user, string $ability, bool $allowed) use ($permission): void {
+            if ($ability === $permission && $allowed) {
+                $user->fresh()->removeRole('super-admin');
+            }
+        });
+
+        $this->json($method, route($route, $target), $payload, ['Authorization' => 'Bearer '.$token])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.user.0', 'Only super-admin users may manage accounts with reserved admin roles.');
+
+        $this->assertFalse($actor->fresh()->hasRole('super-admin'));
+        $this->assertTrue($target->refresh()->hasRole('super-admin'));
+        $this->assertSame('protected-admin@example.com', $target->email);
+        $this->assertSame(1, $target->auth_version);
+        $this->assertTrue(Hash::check('password', $target->password));
+        $this->assertDatabaseCount('activity_log', $auditCount);
+    }
+
+    public function test_super_admin_disabled_after_authorization_cannot_modify_a_reserved_account(): void
+    {
+        $this->createPermission('system.user.update');
+        $actor = $this->createSuperAdmin('disabled-admin@example.com');
+        $target = User::factory()->create(['name' => 'Protected']);
+        $target->assignRole(Role::findOrCreate('system-admin', 'admin'));
+        $token = $this->adminTokenFor($actor);
+        $auditCount = Activity::query()->count();
+        Gate::after(static function (User $user, string $ability, bool $allowed): void {
+            if ($ability === 'system.user.update' && $allowed) {
+                User::query()->whereKey($user->id)->update(['is_active' => false]);
+            }
+        });
+
+        $this->patchJson(route('admin.users.update', $target), ['name' => 'Denied'], ['Authorization' => 'Bearer '.$token])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('user');
+
+        $this->assertFalse($actor->refresh()->is_active);
+        $this->assertSame('Protected', $target->refresh()->name);
+        $this->assertDatabaseCount('activity_log', $auditCount);
+    }
+
+    public function test_super_admin_can_reset_another_reserved_role_holders_password(): void
+    {
+        $this->createPermission('system.user.reset-password');
+        $actor = $this->createSuperAdmin('authorized-admin@example.com');
+        $target = $this->createSuperAdmin('reset-target@example.com');
+
+        $this->putJson(route('admin.users.password.update', $target), [
+            'password' => 'authorized-change',
+            'password_confirmation' => 'authorized-change',
+        ], ['Authorization' => 'Bearer '.$this->adminTokenFor($actor)])->assertOk();
+
+        $this->assertSame(2, $target->refresh()->auth_version);
+        $this->assertTrue(Hash::check('authorized-change', $target->password));
+        $this->assertDatabaseHas('activity_log', [
+            'subject_type' => $target->getMorphClass(),
+            'subject_id' => $target->id,
+            'causer_id' => $actor->id,
+            'event' => 'password_reset',
+        ]);
     }
 
     public function test_super_admin_can_update_and_delete_other_reserved_role_holders(): void

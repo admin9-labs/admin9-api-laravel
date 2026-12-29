@@ -60,6 +60,29 @@ class AdminRoleSafetyTest extends TestCase
         ]);
     }
 
+    public function test_role_deletion_returns_403_for_update_only_and_succeeds_with_delete_permission(): void
+    {
+        $role = Role::findOrCreate('deletable-role', 'admin');
+        $updateToken = $this->managerTokenFor(['system.role.update']);
+        $deleteToken = $this->managerTokenFor(['system.role.delete']);
+        $url = route('admin.roles.destroy', $role);
+        $audit = [
+            'subject_type' => $role->getMorphClass(),
+            'subject_id' => $role->id,
+            'event' => 'deleted',
+        ];
+
+        $this->deleteJson($url, [], ['Authorization' => 'Bearer '.$updateToken])
+            ->assertForbidden()
+            ->assertJsonPath('code', 403);
+        $this->assertModelExists($role);
+        $this->assertDatabaseMissing('activity_log', $audit);
+
+        $this->deleteJson($url, [], ['Authorization' => 'Bearer '.$deleteToken])->assertOk();
+        $this->assertModelMissing($role);
+        $this->assertDatabaseHas('activity_log', $audit);
+    }
+
     public function test_ordinary_admin_roles_remain_manageable(): void
     {
         $this->seedRoleManagementPermissions();
@@ -335,9 +358,17 @@ class AdminRoleSafetyTest extends TestCase
         $this->putJson(ApiRouting::path('/admin/users/').$currentSuperAdmin->id.'/roles', [
             'role_ids' => [],
         ], ['Authorization' => 'Bearer '.$token])
+            ->assertConflict()
+            ->assertJsonPath('message', 'The last active super-admin cannot lose the super-admin role.');
+
+        $this->createSuperAdmin('remaining-super-role-safety@example.com');
+        $this->putJson(ApiRouting::path('/admin/users/').$currentSuperAdmin->id.'/roles', [
+            'role_ids' => [],
+        ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 422)
+            ->assertJsonPath('errors.role_ids.0', 'Only super-admin users may manage accounts with reserved admin roles.');
 
         $this->assertFalse($target->refresh()->hasRole('super-admin'));
         $this->assertTrue($currentSuperAdmin->refresh()->hasRole('super-admin'));
@@ -368,9 +399,10 @@ class AdminRoleSafetyTest extends TestCase
         $this->putJson(ApiRouting::path('/admin/users/').$superAdmin->id.'/roles', [
             'role_ids' => [],
         ], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 409)
+            ->assertJsonPath('message', 'The last active super-admin cannot lose the super-admin role.');
 
         $this->assertTrue($superAdmin->refresh()->hasRole('super-admin'));
     }

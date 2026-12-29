@@ -81,10 +81,6 @@ class UserRoleController extends Controller
             return;
         }
 
-        if (ReservedAdminRole::isLastActiveSuperAdmin($user, $activeSuperAdminIds)) {
-            throw ValidationException::withMessages([
-                'role_ids' => ['The last active super-admin cannot lose the super-admin role.'],
-            ]);
-        }
+        abort_if(ReservedAdminRole::isLastActiveSuperAdmin($user, $activeSuperAdminIds), 409, 'The last active super-admin cannot lose the super-admin role.');
     }
 }
