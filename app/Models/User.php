@@ -78,18 +78,6 @@ class User extends Authenticatable implements JWTSubject
         return $this->hasDirectPermission($permission) || $this->hasPermissionViaRole($permission);
     }
 
-    /**
-     * @param  string|int|PermissionContract|\BackedEnum  $permission
-     */
-    public function checkPermissionTo($permission, ?string $guardName = null): bool
-    {
-        try {
-            return $this->hasPermissionTo($permission, $guardName);
-        } catch (PermissionDoesNotExist) {
-            return false;
-        }
-    }
-
     public function hasDirectPermission($permission): bool
     {
         $permission = $this->permissionForAuthorization($permission);

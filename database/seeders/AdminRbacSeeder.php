@@ -5,9 +5,11 @@ namespace Database\Seeders;
 use App\Models\Menu;
 use App\Models\Permission;
 use App\Models\User;
+use App\Support\Admin\ReservedAdminRole;
 use App\Support\Admin\SeededMenuProvisioner;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -31,17 +33,32 @@ class AdminRbacSeeder extends Seeder
 
         try {
             DB::transaction(function () use ($permissionRegistrar): void {
-                $permissionDefinitions = collect($this->builtInPermissions());
-                $permissions = $permissionDefinitions
-                    ->mapWithKeys(fn (array $definition): array => [
-                        $definition['name'] => $this->upsertPermission($definition),
-                    ]);
+                $permissions = collect($this->builtInPermissions())
+                    ->map(fn (array $definition): Permission => $this->seedPermission($definition))
+                    ->keyBy('name');
+
+                $reset = $permissions['system.user.reset-password'];
+                if ($reset->wasRecentlyCreated && ! $permissions['system.user.update']->wasRecentlyCreated) {
+                    throw new LogicException('Run php artisan migrate before seeding an existing installation. Password reset grants require a separate upgrade.');
+                }
+
+                $buttonKey = 'admin9.core.system.users.reset-password';
+                if (! $reset->wasRecentlyCreated
+                    && ! Menu::query()->where('seed_key', $buttonKey)->lockForUpdate()->exists()
+                    && ! DB::table('menu_seed_tombstones')->whereIn('seed_key', ['admin9.core.system.users', $buttonKey])->lockForUpdate()->exists()) {
+                    throw new LogicException('Cannot seed a button for unverified system.user.reset-password. Run php artisan migrate first.');
+                }
 
                 $permissionRegistrar->forgetCachedPermissions();
 
-                $superAdmin = Role::findOrCreate('super-admin', self::ADMIN_GUARD);
-                $systemAdmin = Role::findOrCreate('system-admin', self::ADMIN_GUARD);
-                $systemAdmin->syncPermissions($permissions->values());
+                $superAdmin = $this->seedRole(ReservedAdminRole::SUPER_ADMIN);
+                $systemAdmin = $this->seedRole(ReservedAdminRole::SYSTEM_ADMIN);
+                if ($systemAdmin->wasRecentlyCreated) {
+                    if (! $reset->wasRecentlyCreated) {
+                        $permissions->forget($reset->name);
+                    }
+                    $systemAdmin->givePermissionTo($permissions->values());
+                }
 
                 if (app()->environment(['local', 'testing'])) {
                     $this->seedSuperAdmin($superAdmin);
@@ -55,25 +72,32 @@ class AdminRbacSeeder extends Seeder
         }
     }
 
-    private function upsertPermission(array $definition): Permission
+    /**
+     * @param  array{name: string, display_name: string, group: string, description: string, sort: int}  $definition
+     */
+    private function seedPermission(array $definition): Permission
     {
-        /** @var Permission $permission */
-        $permission = Permission::query()->updateOrCreate(
-            [
-                'name' => $definition['name'],
-                'guard_name' => self::ADMIN_GUARD,
-            ],
-            [
-                'display_name' => $definition['display_name'],
-                'group' => $definition['group'],
-                'description' => $definition['description'],
-                'sort' => $definition['sort'],
-                'is_system' => true,
-                'is_active' => true,
-            ],
+        $permission = Permission::query()->firstOrCreate(
+            ['name' => $definition['name'], 'guard_name' => self::ADMIN_GUARD],
+            [...$definition, 'is_system' => true, 'is_active' => true],
         );
 
+        if (! $permission->is_system || $permission->name !== $definition['name'] || $permission->guard_name !== self::ADMIN_GUARD) {
+            throw new LogicException("Cannot seed admin permission [{$definition['name']}]: conflicting permission id [{$permission->id}].");
+        }
+
         return $permission;
+    }
+
+    private function seedRole(string $name): Role
+    {
+        $role = Role::findOrCreate($name, self::ADMIN_GUARD);
+
+        if ($role->name !== $name || $role->guard_name !== self::ADMIN_GUARD) {
+            throw new LogicException("Cannot seed admin role [{$name}]: conflicting role id [{$role->id}].");
+        }
+
+        return $role;
     }
 
     private function seedSuperAdmin(Role $superAdmin): void
@@ -126,12 +150,13 @@ class AdminRbacSeeder extends Seeder
             ['name' => 'system.user.update', 'display_name' => '用户更新', 'group' => 'system.user', 'description' => '更新后台用户', 'sort' => 130],
             ['name' => 'system.user.delete', 'display_name' => '用户删除', 'group' => 'system.user', 'description' => '删除后台用户', 'sort' => 140],
             ['name' => 'system.user.assign-role', 'display_name' => '用户分配角色', 'group' => 'system.user', 'description' => '为后台用户分配角色', 'sort' => 150],
+            ['name' => 'system.user.reset-password', 'display_name' => '用户重置密码', 'group' => 'system.user', 'description' => '重置后台用户密码', 'sort' => 160],
             ['name' => 'system.member.view', 'display_name' => '会员查看', 'group' => 'system.member', 'description' => '查看会员', 'sort' => 810],
             ['name' => 'system.member.create', 'display_name' => '会员创建', 'group' => 'system.member', 'description' => '创建会员', 'sort' => 820],
             ['name' => 'system.member.update', 'display_name' => '会员更新', 'group' => 'system.member', 'description' => '更新会员资料', 'sort' => 830],
             ['name' => 'system.member.status', 'display_name' => '会员启停', 'group' => 'system.member', 'description' => '启用或停用会员', 'sort' => 840],
-            ['name' => 'system.member.reset_password', 'display_name' => '会员重置密码', 'group' => 'system.member', 'description' => '重置会员密码', 'sort' => 850],
-            ['name' => 'system.member.invalidate_sessions', 'display_name' => '会员会话失效', 'group' => 'system.member', 'description' => '强制会员会话失效', 'sort' => 860],
+            ['name' => 'system.member.reset-password', 'display_name' => '会员重置密码', 'group' => 'system.member', 'description' => '重置会员密码', 'sort' => 850],
+            ['name' => 'system.member.invalidate-sessions', 'display_name' => '会员会话失效', 'group' => 'system.member', 'description' => '强制会员会话失效', 'sort' => 860],
             ['name' => 'system.file.view', 'display_name' => '文件查看', 'group' => 'system.file', 'description' => '查看文件', 'sort' => 940],
             ['name' => 'system.file.create', 'display_name' => '文件上传', 'group' => 'system.file', 'description' => '上传文件', 'sort' => 950],
             ['name' => 'system.file.update', 'display_name' => '文件分组移动', 'group' => 'system.file', 'description' => '移动文件至其他分组或未分组', 'sort' => 955],
@@ -169,7 +194,7 @@ class AdminRbacSeeder extends Seeder
         return [
             ...$this->pageWithButtons('admin9.core.system.roles', 'system.roles', '角色管理', '/system/roles', 'system/roles/index', 'user-group', 'system.role', 20),
             ...$this->pageWithButtons('admin9.core.system.permissions', 'system.permissions', '权限管理', '/system/permissions', 'system/permissions/index', 'lock', 'system.permission', 25),
-            ...$this->pageWithButtons('admin9.core.system.users', 'system.users', '用户管理', '/system/users', 'system/users/index', 'user', 'system.user', 30, ['assign-role' => '分配角色']),
+            ...$this->pageWithButtons('admin9.core.system.users', 'system.users', '用户管理', '/system/users', 'system/users/index', 'user', 'system.user', 30, ['assign-role' => '分配角色', 'reset-password' => '重置密码']),
             ...$this->memberPageWithButtons(),
             ...$this->filePageWithButtons(),
             ...$this->pageWithButtons('admin9.core.system.menus', 'system.menus', '菜单管理', '/system/menus', 'system/menus/index', 'menu', 'system.menu', 40),
@@ -187,7 +212,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.settings',
                 'parent_seed_key' => 'admin9.core.system',
-                'code' => 'system.configs',
+                'code' => 'system.settings',
                 'name' => '系统设置',
                 'path' => '/system/configs',
                 'component' => 'system/configs/index',
@@ -201,7 +226,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.settings.update',
                 'parent_seed_key' => 'admin9.core.system.settings',
-                'code' => 'system.configs.update',
+                'code' => 'system.settings.update',
                 'name' => '编辑',
                 'path' => null,
                 'component' => null,
@@ -267,6 +292,7 @@ class AdminRbacSeeder extends Seeder
                         'create' => 10,
                         'update' => 20,
                         'delete' => 30,
+                        'reset-password' => 50,
                         default => 40,
                     },
                     'is_visible' => false,
@@ -286,15 +312,15 @@ class AdminRbacSeeder extends Seeder
             'create' => ['name' => '新增', 'sort' => 10],
             'update' => ['name' => '编辑', 'sort' => 20],
             'status' => ['name' => '启停', 'sort' => 30],
-            'reset_password' => ['name' => '重置密码', 'sort' => 40],
-            'invalidate_sessions' => ['name' => '会话失效', 'sort' => 50],
+            'reset-password' => ['name' => '重置密码', 'sort' => 40],
+            'invalidate-sessions' => ['name' => '会话失效', 'sort' => 50],
         ];
 
         return [
             [
                 'seed_key' => 'admin9.core.system.members',
                 'parent_seed_key' => 'admin9.core.system',
-                'code' => 'SystemMember',
+                'code' => 'system.members',
                 'name' => '会员管理',
                 'path' => '/system/members',
                 'component' => 'system/members/index',
@@ -306,9 +332,9 @@ class AdminRbacSeeder extends Seeder
                 'is_active' => true,
             ],
             ...collect($buttons)->map(fn (array $button, string $action): array => [
-                'seed_key' => 'admin9.core.system.members.'.str_replace('_', '-', $action),
+                'seed_key' => "admin9.core.system.members.{$action}",
                 'parent_seed_key' => 'admin9.core.system.members',
-                'code' => "SystemMember.{$action}",
+                'code' => "system.members.{$action}",
                 'name' => $button['name'],
                 'path' => null,
                 'component' => null,
@@ -331,7 +357,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.files',
                 'parent_seed_key' => 'admin9.core.system',
-                'code' => 'system.file',
+                'code' => 'system.files',
                 'name' => '文件管理',
                 'path' => '/system/file',
                 'component' => 'system/file/index',
@@ -345,7 +371,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.files.create',
                 'parent_seed_key' => 'admin9.core.system.files',
-                'code' => 'system.file.create',
+                'code' => 'system.files.create',
                 'name' => '上传',
                 'path' => null,
                 'component' => null,
@@ -359,7 +385,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.files.update',
                 'parent_seed_key' => 'admin9.core.system.files',
-                'code' => 'system.file.update',
+                'code' => 'system.files.update',
                 'name' => '移动',
                 'path' => null,
                 'component' => null,
@@ -373,7 +399,7 @@ class AdminRbacSeeder extends Seeder
             [
                 'seed_key' => 'admin9.core.system.files.delete',
                 'parent_seed_key' => 'admin9.core.system.files',
-                'code' => 'system.file.delete',
+                'code' => 'system.files.delete',
                 'name' => '删除',
                 'path' => null,
                 'component' => null,

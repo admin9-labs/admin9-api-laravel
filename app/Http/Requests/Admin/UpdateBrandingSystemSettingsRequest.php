@@ -3,11 +3,8 @@
 namespace App\Http\Requests\Admin;
 
 use Closure;
-use Illuminate\Foundation\Http\Attributes\FailOnUnknownFields;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-#[FailOnUnknownFields]
-class UpdateBrandingSystemSettingsRequest extends EfficientFormRequest
+class UpdateBrandingSystemSettingsRequest extends UpdateSystemSettingsRequest
 {
     /**
      * @return array<string, array<int, mixed>>

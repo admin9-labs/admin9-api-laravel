@@ -6,13 +6,16 @@ use App\Http\Requests\Admin\StoreMenuRequest;
 use App\Http\Requests\Admin\UpdateMenuRequest;
 use App\Models\Menu;
 use App\Models\User;
+use App\Support\Admin\MenuHierarchyValidator;
 use App\Support\ApiRouting;
 use Database\Seeders\AdminRbacSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\TestWith;
 use Spatie\Permission\Models\Permission as SpatiePermission;
 use Spatie\Permission\Models\Role;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
@@ -71,6 +74,81 @@ class AdminMenuPermissionTest extends TestCase
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permission_ids.0');
 
         $this->assertSame(0, $menu->permissions()->count());
+    }
+
+    #[TestWith([['read' => 1], 'permission_ids'])]
+    #[TestWith([null, 'permission_ids'])]
+    #[TestWith([['1'], 'permission_ids.0'])]
+    #[TestWith([[0], 'permission_ids.0'])]
+    #[TestWith([[true], 'permission_ids.0'])]
+    #[TestWith([[null], 'permission_ids.0'])]
+    public function test_menu_writes_require_lists_of_positive_integer_permission_ids(?array $ids, string $error): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.menu.create', 'system.menu.update'])];
+        $menu = Menu::factory()->directory()->create();
+        $input = ['permission_ids' => $ids];
+
+        $this->postJson(ApiRouting::adminPath('/menus'), $input + [
+            'name' => 'Invalid permissions',
+            'code' => 'invalid.permissions',
+            'type' => Menu::TYPE_DIRECTORY,
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors($error);
+        $this->assertDatabaseMissing('menus', ['code' => 'invalid.permissions']);
+
+        $this->patchJson(ApiRouting::adminPath("/menus/{$menu->id}"), $input, $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors($error);
+        $this->assertFalse($menu->permissions()->exists());
+    }
+
+    public function test_menu_permission_assignment_does_not_issue_per_permission_queries(): void
+    {
+        $menu = Menu::factory()->directory()->create();
+        $ids = [];
+        foreach (range(1, 8) as $number) {
+            $ids[] = $this->createAdminPermission("menu.batch.{$number}")->id;
+        }
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.menu.update'])];
+        $reads = 0;
+        DB::listen(static function (QueryExecuted $query) use (&$reads): void {
+            if (str_contains(str_replace(['"', '`'], '', $query->sql), ' from permissions ')) {
+                $reads++;
+            }
+        });
+
+        $this->patchJson(ApiRouting::adminPath("/menus/{$menu->id}"), [
+            'permission_ids' => [$ids[0]],
+        ], $headers)->assertOk()->assertJsonCount(1, 'data.permissions');
+        $single = $reads;
+        $reads = 0;
+
+        $this->patchJson(ApiRouting::adminPath("/menus/{$menu->id}"), [
+            'permission_ids' => $ids,
+        ], $headers)->assertOk()->assertJsonCount(8, 'data.permissions');
+        $this->assertSame($single, $reads);
+        $this->assertSame(8, $menu->permissions()->count());
+    }
+
+    public function test_permission_objects_cannot_create_or_clear_menu_bindings(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.menu.create', 'system.menu.update'])];
+        $permission = $this->createAdminPermission('system.menu.restricted');
+        $menu = $this->createMenu([], [$permission]);
+
+        foreach ([(object) [], (object) [$permission->id]] as $object) {
+            $this->postJson(ApiRouting::adminPath('/menus'), [
+                'name' => 'Invalid object',
+                'code' => 'invalid.object',
+                'type' => Menu::TYPE_DIRECTORY,
+                'permission_ids' => $object,
+            ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permission_ids');
+
+            $this->patchJson(ApiRouting::adminPath("/menus/{$menu->id}"), [
+                'permission_ids' => $object,
+            ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permission_ids');
+        }
+
+        $this->assertDatabaseMissing('menus', ['code' => 'invalid.object']);
+        $this->assertSame([$permission->id], $menu->permissions()->pluck('permissions.id')->all());
     }
 
     public function test_menu_tree_filters_by_permission_relation(): void
@@ -143,26 +221,22 @@ class AdminMenuPermissionTest extends TestCase
         }
     }
 
-    public function test_menu_tree_response_includes_permission_collections(): void
+    public function test_menu_tree_only_returns_navigation_fields_at_every_level(): void
     {
-        $permission = $this->createAdminPermission('system.compat.view');
-        $this->createMenu([
-            'code' => 'compat.menu',
-        ], [$permission]);
+        $permission = $this->createAdminPermission('system.navigation.view');
+        $root = Menu::factory()->directory()->create();
+        $page = $this->createMenu(['parent_id' => $root->id], [$permission]);
+        $token = $this->managerTokenFor([$permission->name]);
 
-        $user = User::factory()->create(['email' => 'compat-menu@example.com']);
-        $user->givePermissionTo($permission);
-        $token = $this->adminTokenFor($user);
-
-        $this->getJson(ApiRouting::path('/admin/menus/tree'), ['Authorization' => 'Bearer '.$token])
+        $response = $this->getJson(ApiRouting::path('/admin/menus/tree'), ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('success', true)
-            ->assertJsonFragment([
-                'code' => 'compat.menu',
-                'permission_ids' => [$permission->id],
-                'permission_names' => [$permission->name],
-            ])
-            ->assertJsonPath('data.0.permissions.0.name', $permission->name);
+            ->assertJsonPath('data.0.id', $root->id)
+            ->assertJsonPath('data.0.children.0.id', $page->id)
+            ->assertJsonPath('data.0.children.0.children', []);
+
+        $keys = ['id', 'name', 'code', 'type', 'path', 'component', 'icon', 'children'];
+        $this->assertSame($keys, array_keys($response->json('data.0')));
+        $this->assertSame($keys, array_keys($response->json('data.0.children.0')));
     }
 
     public function test_menu_store_syncs_permission_ids_and_omission_creates_empty_binding(): void
@@ -174,7 +248,8 @@ class AdminMenuPermissionTest extends TestCase
         $response = $this->postJson(ApiRouting::path('/admin/menus'), [
             'name' => 'Synced Menu',
             'code' => 'synced.menu',
-            'parent_id' => $directory->id,
+            'parent_id' => (string) $directory->id,
+            'sort' => '12',
             'path' => '/synced/menu',
             'component' => 'synced/menu/index',
             'type' => Menu::TYPE_PAGE,
@@ -182,11 +257,12 @@ class AdminMenuPermissionTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.menu.permission_ids', [$permission->id])
-            ->assertJsonPath('data.menu.permission_names', [$permission->name])
-            ->assertJsonPath('data.menu.permissions.0.name', $permission->name);
+            ->assertJsonPath('data.parent_id', $directory->id)
+            ->assertJsonPath('data.sort', 12)
+            ->assertJsonPath('data.permissions.0.id', $permission->id)
+            ->assertJsonPath('data.permissions.0.name', $permission->name);
 
-        $menu = Menu::query()->find($response->json('data.menu.id'));
+        $menu = Menu::query()->find($response->json('data.id'));
 
         $this->assertNotNull($menu);
         $this->assertSame([$permission->id], $menu->permissions()->pluck('permissions.id')->all());
@@ -198,11 +274,9 @@ class AdminMenuPermissionTest extends TestCase
             'type' => Menu::TYPE_PAGE,
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('data.menu.permission_ids', [])
-            ->assertJsonPath('data.menu.permission_names', [])
-            ->assertJsonPath('data.menu.permissions', []);
+            ->assertJsonPath('data.permissions', []);
 
-        $this->assertFalse(Menu::query()->findOrFail($unrestricted->json('data.menu.id'))->permissions()->exists());
+        $this->assertFalse(Menu::query()->findOrFail($unrestricted->json('data.id'))->permissions()->exists());
     }
 
     public function test_menu_creation_rejects_a_permission_deleted_after_validation(): void
@@ -235,7 +309,7 @@ class AdminMenuPermissionTest extends TestCase
             $deletedPermission->delete();
         });
 
-        $this->putJson(ApiRouting::path("/admin/menus/{$menu->id}"), [
+        $this->patchJson(ApiRouting::path("/admin/menus/{$menu->id}"), [
             'name' => 'Must Roll Back',
             'permission_ids' => [$deletedPermission->id],
         ], ['Authorization' => 'Bearer '.$token])
@@ -261,7 +335,7 @@ class AdminMenuPermissionTest extends TestCase
             'name' => 'Permissions Preserved',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('data.menu.permission_ids', [$oldPermission->id]);
+            ->assertJsonPath('data.permissions.0.id', $oldPermission->id);
 
         $this->assertSame([$oldPermission->id], $menu->refresh()->permissions()->pluck('permissions.id')->all());
 
@@ -270,8 +344,8 @@ class AdminMenuPermissionTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.menu.permission_ids', [$newPermission->id])
-            ->assertJsonPath('data.menu.permission_names', [$newPermission->name]);
+            ->assertJsonPath('data.permissions.0.id', $newPermission->id)
+            ->assertJsonPath('data.permissions.0.name', $newPermission->name);
 
         $this->assertSame([$newPermission->id], $menu->refresh()->permissions()->pluck('permissions.id')->all());
 
@@ -280,8 +354,7 @@ class AdminMenuPermissionTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.menu.permission_ids', [])
-            ->assertJsonPath('data.menu.permission_names', []);
+            ->assertJsonPath('data.permissions', []);
 
         $this->assertFalse($menu->refresh()->permissions()->exists());
     }
@@ -292,7 +365,7 @@ class AdminMenuPermissionTest extends TestCase
         $menu = Menu::factory()->directory()->create(['code' => 'public-fields.before']);
         $token = $this->managerTokenFor(['system.menu.update']);
 
-        $this->putJson(ApiRouting::path('/admin/menus/').$menu->id, [
+        $this->patchJson(ApiRouting::path('/admin/menus/').$menu->id, [
             'parent_id' => null,
             'name' => 'Public Fields Updated',
             'code' => 'public-fields.after',
@@ -306,27 +379,27 @@ class AdminMenuPermissionTest extends TestCase
             'is_active' => false,
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('data.menu.name', 'Public Fields Updated')
-            ->assertJsonPath('data.menu.code', 'public-fields.after')
-            ->assertJsonPath('data.menu.path', '/updated/path')
-            ->assertJsonPath('data.menu.component', 'updated/component')
-            ->assertJsonPath('data.menu.icon', 'icon-menu')
-            ->assertJsonPath('data.menu.type', Menu::TYPE_DIRECTORY)
-            ->assertJsonPath('data.menu.permission_ids', [$permission->id])
-            ->assertJsonPath('data.menu.sort', 91)
-            ->assertJsonPath('data.menu.is_visible', false)
-            ->assertJsonPath('data.menu.is_active', false);
+            ->assertJsonPath('data.name', 'Public Fields Updated')
+            ->assertJsonPath('data.code', 'public-fields.after')
+            ->assertJsonPath('data.path', '/updated/path')
+            ->assertJsonPath('data.component', 'updated/component')
+            ->assertJsonPath('data.icon', 'icon-menu')
+            ->assertJsonPath('data.type', Menu::TYPE_DIRECTORY)
+            ->assertJsonPath('data.permissions.0.id', $permission->id)
+            ->assertJsonPath('data.sort', 91)
+            ->assertJsonPath('data.is_visible', false)
+            ->assertJsonPath('data.is_active', false);
 
         $menu->refresh();
         $this->assertNull($menu->parent_id);
         $this->assertSame('public-fields.after', $menu->code);
         $this->assertSame([$permission->id], $menu->permissions()->pluck('permissions.id')->all());
 
-        $this->putJson(ApiRouting::path('/admin/menus/').$menu->id, [
+        $this->patchJson(ApiRouting::path('/admin/menus/').$menu->id, [
             'icon' => null,
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('data.menu.icon', null);
+            ->assertJsonPath('data.icon', null);
 
         $this->assertNull($menu->refresh()->icon);
     }
@@ -345,25 +418,25 @@ class AdminMenuPermissionTest extends TestCase
         ]);
         $token = $this->managerTokenFor(['system.menu.update']);
 
-        $this->putJson(ApiRouting::path('/admin/menus/').$legacyMenu->id, [
+        $this->patchJson(ApiRouting::path('/admin/menus/').$legacyMenu->id, [
             'name' => 'Legacy Menu Renamed',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('data.menu.name', 'Legacy Menu Renamed')
-            ->assertJsonPath('data.menu.icon', 'LegacyIcon');
+            ->assertJsonPath('data.name', 'Legacy Menu Renamed')
+            ->assertJsonPath('data.icon', 'LegacyIcon');
 
-        $this->putJson(ApiRouting::path('/admin/menus/').$legacyMenu->id, [
+        $this->patchJson(ApiRouting::path('/admin/menus/').$legacyMenu->id, [
             'icon' => null,
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('data.menu.icon', null);
+            ->assertJsonPath('data.icon', null);
 
         $legacyMenu->refresh();
         $this->assertSame($legacyParent->id, $legacyMenu->parent_id);
         $this->assertSame(Menu::TYPE_DIRECTORY, $legacyMenu->type);
     }
 
-    public function test_legacy_permission_name_input_is_rejected_instead_of_becoming_unrestricted(): void
+    public function test_menu_writes_reject_unknown_permission_fields_including_null_and_query_input(): void
     {
         $permission = $this->createAdminPermission('system.menu.legacy-input');
         $menu = $this->createMenu([
@@ -371,31 +444,26 @@ class AdminMenuPermissionTest extends TestCase
         ], [$permission]);
         $token = $this->managerTokenFor(['system.menu.create', 'system.menu.update']);
 
-        $this->postJson(ApiRouting::path('/admin/menus'), [
+        $headers = ['Authorization' => 'Bearer '.$token];
+        $payload = [
             'name' => 'Legacy Name Input',
             'code' => 'legacy-input.created',
-            'type' => Menu::TYPE_PAGE,
-            'permission_name' => $permission->name,
-        ], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
-            ->assertJsonPath('success', false);
+            'type' => Menu::TYPE_DIRECTORY,
+        ];
+
+        foreach (['permission_id' => $permission->id, 'permission_name' => $permission->name] as $field => $value) {
+            $this->postJson(ApiRouting::adminPath('/menus'), $payload + [$field => $value], $headers)
+                ->assertUnprocessable()->assertJsonValidationErrors($field);
+            $this->postJson(ApiRouting::adminPath("/menus?{$field}="), $payload, $headers)
+                ->assertUnprocessable()->assertJsonValidationErrors($field);
+
+            $this->patchJson(ApiRouting::adminPath("/menus/{$menu->id}"), [$field => null, 'permission_ids' => []], $headers)
+                ->assertUnprocessable()->assertJsonValidationErrors($field);
+            $this->patchJson(ApiRouting::adminPath("/menus/{$menu->id}?{$field}={$value}"), ['permission_ids' => []], $headers)
+                ->assertUnprocessable()->assertJsonValidationErrors($field);
+        }
 
         $this->assertDatabaseMissing('menus', ['code' => 'legacy-input.created']);
-
-        $this->postJson(ApiRouting::path('/admin/menus'), [
-            'name' => 'Legacy ID Input',
-            'code' => 'legacy-id.created',
-            'permission_id' => $permission->id,
-        ], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
-            ->assertJsonPath('success', false);
-
-        $this->patchJson(ApiRouting::path('/admin/menus/').$menu->id, [
-            'permission_name' => null,
-        ], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
-            ->assertJsonPath('success', false);
-
         $this->assertSame([$permission->id], $menu->refresh()->permissions()->pluck('permissions.id')->all());
     }
 
@@ -415,9 +483,8 @@ class AdminMenuPermissionTest extends TestCase
 
         $this->getJson(ApiRouting::path('/admin/menus/').$menu->id, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('data.menu.permission_ids', [$permission->id])
-            ->assertJsonPath('data.menu.permission_names', ['system.menu.after-rename'])
-            ->assertJsonPath('data.menu.permissions.0.name', 'system.menu.after-rename');
+            ->assertJsonPath('data.permissions.0.id', $permission->id)
+            ->assertJsonPath('data.permissions.0.name', 'system.menu.after-rename');
     }
 
     public function test_menu_store_and_update_reject_non_admin_guard_permissions(): void
@@ -429,11 +496,11 @@ class AdminMenuPermissionTest extends TestCase
         $this->postJson(ApiRouting::path('/admin/menus'), [
             'name' => 'Member Guard Menu',
             'code' => 'member-guard.menu',
-            'type' => Menu::TYPE_PAGE,
+            'type' => Menu::TYPE_DIRECTORY,
             'permission_ids' => [$memberPermission->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
-            ->assertJsonPath('success', false);
+            ->assertJsonValidationErrors('permission_ids');
 
         $this->assertDatabaseMissing('menus', ['code' => 'member-guard.menu']);
 
@@ -441,7 +508,7 @@ class AdminMenuPermissionTest extends TestCase
             'permission_ids' => [$memberPermission->id],
         ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
-            ->assertJsonPath('success', false);
+            ->assertJsonValidationErrors('permission_ids');
 
         $this->assertFalse($menu->refresh()->permissions()->exists());
     }
@@ -487,11 +554,12 @@ class AdminMenuPermissionTest extends TestCase
 
     public function test_menu_catalog_returns_complete_ordered_catalog_without_pagination(): void
     {
-        $permission = $this->createAdminPermission('system.menu.view');
         $token = $this->managerTokenFor(['system.menu.view']);
+        $parent = Menu::factory()->directory()->create(['code' => 'catalog', 'sort' => 0]);
 
         foreach (range(1, 6) as $number) {
             Menu::factory()->create([
+                'parent_id' => $parent->id,
                 'code' => "catalog.menu.{$number}",
                 'sort' => $number,
             ]);
@@ -499,6 +567,9 @@ class AdminMenuPermissionTest extends TestCase
 
         $response = $this->getJson(ApiRouting::path('/admin/menus?page_size=2'), ['Authorization' => 'Bearer '.$token])
             ->assertOk()
+            ->assertJsonCount(7, 'data')
+            ->assertJsonMissingPath('data.0.children')
+            ->assertJsonPath('data.1.parent_id', $parent->id)
             ->assertJsonPath('success', true);
 
         $codes = collect($response->json('data'))
@@ -655,13 +726,13 @@ class AdminMenuPermissionTest extends TestCase
             'sort' => 4294967296,
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('sort');
 
-        $this->putJson(ApiRouting::path("/admin/menus/{$menu->id}"), [
+        $this->patchJson(ApiRouting::path("/admin/menus/{$menu->id}"), [
             'sort' => 4294967296,
         ], $headers)->assertUnprocessable()->assertJsonValidationErrors('sort');
 
-        $this->putJson(ApiRouting::path("/admin/menus/{$menu->id}"), [
+        $this->patchJson(ApiRouting::path("/admin/menus/{$menu->id}"), [
             'sort' => 4294967295,
-        ], $headers)->assertOk()->assertJsonPath('data.menu.sort', 4294967295);
+        ], $headers)->assertOk()->assertJsonPath('data.sort', 4294967295);
     }
 
     public function test_hidden_menu_is_not_an_authorization_boundary(): void
@@ -684,7 +755,7 @@ class AdminMenuPermissionTest extends TestCase
         $this->getJson(ApiRouting::path('/admin/menus/').$menu->id, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.menu.code', 'system.hidden-visible-by-api');
+            ->assertJsonPath('data.code', 'system.hidden-visible-by-api');
     }
 
     public function test_menu_update_rejects_direct_parent_cycles(): void
@@ -718,7 +789,7 @@ class AdminMenuPermissionTest extends TestCase
         $user->givePermissionTo($permission);
         $token = $this->adminTokenFor($user);
 
-        $this->patchJson(ApiRouting::path('/admin/menus/').$root->id, [
+        $response = $this->patchJson(ApiRouting::path('/admin/menus/').$root->id, [
             'parent_id' => $grandchild->id,
         ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
@@ -726,6 +797,7 @@ class AdminMenuPermissionTest extends TestCase
             ->assertJsonPath('code', 422)
             ->assertJsonValidationErrors('parent_id');
 
+        $this->assertContains(MenuHierarchyValidator::DESCENDANT_PARENT_MESSAGE, $response->json('errors.parent_id'));
         $this->assertNull($root->refresh()->parent_id);
     }
 
@@ -747,9 +819,60 @@ class AdminMenuPermissionTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.menu.parent_id', $newParent->id);
+            ->assertJsonPath('data.parent_id', $newParent->id);
 
         $this->assertSame($newParent->id, $menu->refresh()->parent_id);
+    }
+
+    public function test_only_structural_updates_read_the_whole_menu_graph_once_inside_the_transaction(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.menu.create', 'system.menu.update'])];
+        $first = Menu::factory()->directory()->create();
+        $second = Menu::factory()->directory()->create();
+        $level = DB::transactionLevel();
+        $reads = [];
+
+        DB::listen(static function (QueryExecuted $query) use (&$reads): void {
+            $sql = strtolower(str_replace(['"', '`'], '', $query->sql));
+            if (str_contains($sql, ' from menus') && ! str_contains($sql, ' where ')) {
+                $reads[] = $query->connection->transactionLevel();
+            }
+        });
+
+        $menuId = $this->postJson(ApiRouting::adminPath('/menus'), [
+            'parent_id' => $first->id,
+            'code' => 'graph.read',
+            'name' => 'Graph read',
+        ], $headers)->assertOk()->json('data.id');
+        $this->assertSame([], $reads);
+
+        $this->patchJson(ApiRouting::adminPath("/menus/{$menuId}"), ['name' => 'Renamed'], $headers)
+            ->assertOk()->assertJsonPath('data.name', 'Renamed');
+        $this->assertSame([], $reads);
+
+        $this->patchJson(ApiRouting::adminPath("/menus/{$menuId}"), ['parent_id' => $second->id], $headers)
+            ->assertOk()->assertJsonPath('data.parent_id', $second->id);
+        $this->assertSame([$level + 1], $reads);
+    }
+
+    public function test_menu_writes_reject_missing_parents_without_changing_the_hierarchy(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.menu.create', 'system.menu.update'])];
+        $parent = Menu::factory()->directory()->create();
+        $page = Menu::factory()->create(['parent_id' => $parent->id]);
+        $missingParentId = $page->id + 1;
+
+        $this->postJson(ApiRouting::adminPath('/menus'), [
+            'name' => 'Orphan page',
+            'code' => 'orphan.page',
+            'parent_id' => $missingParentId,
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('parent_id');
+        $this->assertDatabaseMissing('menus', ['code' => 'orphan.page']);
+
+        $this->patchJson(ApiRouting::adminPath("/menus/{$page->id}"), [
+            'parent_id' => $missingParentId,
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('parent_id');
+        $this->assertSame($parent->id, $page->refresh()->parent_id);
     }
 
     public function test_seeded_leaf_page_can_become_a_root_directory_without_seeder_reverting_it(): void
@@ -760,13 +883,13 @@ class AdminMenuPermissionTest extends TestCase
         $menuId = $menu->id;
         $token = $this->managerTokenFor(['system.menu.update']);
 
-        $this->putJson(ApiRouting::path('/admin/menus/').$menu->id, [
+        $this->patchJson(ApiRouting::path('/admin/menus/').$menu->id, [
             'parent_id' => null,
             'type' => Menu::TYPE_DIRECTORY,
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('data.menu.parent_id', null)
-            ->assertJsonPath('data.menu.type', Menu::TYPE_DIRECTORY);
+            ->assertJsonPath('data.parent_id', null)
+            ->assertJsonPath('data.type', Menu::TYPE_DIRECTORY);
 
         Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
         Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
@@ -806,7 +929,7 @@ class AdminMenuPermissionTest extends TestCase
             'parent_id' => $page->id,
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
-            ->assertJsonPath('data.menu.parent_id', $page->id);
+            ->assertJsonPath('data.parent_id', $page->id);
     }
 
     public function test_menu_type_update_rejects_existing_child_type_mismatches(): void
@@ -839,7 +962,7 @@ class AdminMenuPermissionTest extends TestCase
                 'icon' => $icon,
             ], ['Authorization' => 'Bearer '.$token])
                 ->assertOk()
-                ->assertJsonPath('data.menu.icon', $icon);
+                ->assertJsonPath('data.icon', $icon);
         }
 
         $this->postJson(ApiRouting::path('/admin/menus'), [
@@ -862,7 +985,7 @@ class AdminMenuPermissionTest extends TestCase
 
         $response = $this->getJson(ApiRouting::path('/admin/menus/').$seeded->id, ['Authorization' => 'Bearer '.$token])
             ->assertOk();
-        $menuData = $response->json('data.menu');
+        $menuData = $response->json('data');
         $this->assertIsArray($menuData);
         $this->assertArrayNotHasKey('seed_key', $menuData);
 
@@ -871,7 +994,8 @@ class AdminMenuPermissionTest extends TestCase
             'code' => 'seeded.injected',
             'type' => Menu::TYPE_DIRECTORY,
             'seed_key' => 'admin9.test.injected',
-        ], ['Authorization' => 'Bearer '.$token])->assertOk();
+        ], ['Authorization' => 'Bearer '.$token])->assertUnprocessable()->assertJsonValidationErrors('seed_key');
+        $this->assertDatabaseMissing('menus', ['code' => 'seeded.injected']);
         $this->assertDatabaseMissing('menus', ['seed_key' => 'admin9.test.injected']);
 
         $this->deleteJson(ApiRouting::path('/admin/menus/').$seeded->id, [], ['Authorization' => 'Bearer '.$token])
@@ -896,9 +1020,10 @@ class AdminMenuPermissionTest extends TestCase
         $token = $this->adminTokenFor($user);
 
         $this->deleteJson(ApiRouting::path('/admin/menus/').$parent->id, [], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 409)
+            ->assertJsonPath('message', 'Menus with child menus cannot be deleted.');
 
         $this->assertModelExists($parent);
         $this->assertModelExists($child);

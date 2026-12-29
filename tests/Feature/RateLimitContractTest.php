@@ -5,15 +5,14 @@ namespace Tests\Feature;
 use App\Models\Member;
 use App\Models\User;
 use App\Support\ApiRouting;
+use App\Support\Auth\MemberSessionManager;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter as RateLimiterFacade;
 use Illuminate\Support\Facades\Route as RouteFacade;
 use Illuminate\Testing\TestResponse;
-use PHPOpenSourceSaver\JWTAuth\JWTGuard;
 use Tests\TestCase;
 
 class RateLimitContractTest extends TestCase
@@ -266,11 +265,7 @@ class RateLimitContractTest extends TestCase
 
     private function memberToken(Member $member): string
     {
-        $guard = Auth::guard('member');
-
-        $this->assertInstanceOf(JWTGuard::class, $guard);
-
-        return $guard->login($member);
+        return app(MemberSessionManager::class)->login($member, ['password' => 'password'])['token'];
     }
 
     private function assertRateLimited(TestResponse $response, string $expectedLimit = '5'): void

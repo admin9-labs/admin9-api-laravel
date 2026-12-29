@@ -17,7 +17,7 @@ class UpdateUserRequest extends EfficientFormRequest
     public function rules(): array
     {
         return [
-            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'name' => ['sometimes', 'required', 'string', 'min:1', 'max:255'],
             'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique(User::class, 'email')->ignore($this->route('user'))],
             'is_active' => ['sometimes', 'boolean'],
         ];

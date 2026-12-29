@@ -2,7 +2,9 @@
 
 namespace App\Support\Security;
 
+use Illuminate\Support\Str;
 use Illuminate\Support\Uri;
+use stdClass;
 use Throwable;
 
 class SensitiveDataSanitizer
@@ -40,6 +42,7 @@ class SensitiveDataSanitizer
 
             $sanitized[$key] = match (true) {
                 is_array($value) => self::removeSensitiveKeys($value),
+                $value instanceof stdClass => (object) self::removeSensitiveKeys((array) $value),
                 is_string($value) => self::sanitizeUrl($value),
                 default => $value,
             };
@@ -51,7 +54,7 @@ class SensitiveDataSanitizer
     private static function sanitizeUrl(string $value): string
     {
         try {
-            $uri = Uri::of($value);
+            $uri = Uri::of(Str::trim($value));
         } catch (Throwable) {
             return $value;
         }

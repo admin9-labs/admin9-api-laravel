@@ -4,6 +4,7 @@ namespace Tests\Integration\MySql;
 
 use App\Models\Member;
 use App\Models\MemberAuthSession;
+use App\Models\User;
 use App\Support\ApiRouting;
 use Illuminate\Support\Facades\Cache;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -28,6 +29,19 @@ class MemberSessionConcurrencyTest extends TestCase
         $this->app->forgetInstance('cache.store');
     }
 
+    public function test_locked_login_rechecks_preserve_database_email_comparison_for_both_guards(): void
+    {
+        $email = 'Mixed.Case@example.test';
+        $admin = User::factory()->create(['email' => $email]);
+        $member = Member::factory()->create(['email' => $email]);
+
+        $this->postJson(route('admin.auth.login'), ['email' => strtolower($email), 'password' => 'password'])
+            ->assertOk()->assertJsonPath('data.user.id', $admin->id);
+        $this->postJson(route('member.auth.login'), ['account' => strtolower($email), 'password' => 'password'])
+            ->assertOk()->assertJsonPath('data.member.id', $member->id);
+        $this->assertDatabaseCount('member_auth_sessions', 1);
+    }
+
     #[DataProvider('invalidationProvider')]
     public function test_invalidation_serializes_with_refresh_and_rejects_every_replacement(string $cause): void
     {
@@ -42,7 +56,7 @@ class MemberSessionConcurrencyTest extends TestCase
                     'current_password' => 'password', 'password' => 'replacement-password', 'password_confirmation' => 'replacement-password',
                 ], 'token' => $source],
                 'admin' => ['method' => 'POST', 'path' => '/admin/members/'.$member->id.'/invalidate-sessions', 'payload' => [],
-                    'token' => $this->managerTokenFor(['system.member.invalidate_sessions'])],
+                    'token' => $this->managerTokenFor(['system.member.invalidate-sessions'])],
             };
             [$refresh, $invalidated] = $this->raceRequests($member, [
                 ['method' => 'POST', 'path' => '/auth/refresh', 'payload' => [], 'token' => $source],

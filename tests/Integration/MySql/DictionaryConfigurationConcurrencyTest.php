@@ -9,7 +9,9 @@ use App\Support\ApiRouting;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
+use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
 use Tests\Support\MySqlConcurrencyDatabaseGuard;
@@ -28,6 +30,46 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
         $this->artisan('migrate:fresh', ['--force' => true])->assertExitCode(0);
     }
 
+    public function test_dictionary_metadata_reserves_room_for_mysql_audit_json(): void
+    {
+        $this->withToken($this->managerTokenFor(['system.dictionary.create', 'system.dictionary.update']));
+        $type = DictionaryType::factory()->create();
+        $fields = ['dictionary_type_id' => $type->id, 'name' => 'Nested', 'code' => 'nested'];
+        $meta = json_decode(str_repeat('[', 98).'1'.str_repeat(']', 98), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->postJson(route('admin.dictionary-items.store'), $fields + ['meta' => $meta])->assertOk();
+        $item = DictionaryItem::query()->sole();
+        $this->assertSame($meta, Activity::query()->forSubject($item)->sole()->properties['attributes']['meta']);
+        $this->postJson(route('admin.dictionary-items.store'), ['code' => 'too_deep', 'meta' => [$meta]] + $fields)
+            ->assertUnprocessable()->assertJsonValidationErrors('meta');
+        $this->patchJson(route('admin.dictionary-items.update', $item), ['meta' => [$meta]])
+            ->assertUnprocessable()->assertJsonValidationErrors('meta');
+        $this->assertDatabaseCount('dictionary_items', 1);
+        $this->assertSame($meta, $item->fresh()->meta);
+        $this->assertSame(1, Activity::query()->forSubject($item)->count());
+    }
+
+    #[TestWith(['label'])]
+    #[TestWith(['1'])]
+    public function test_repairing_legacy_metadata_that_only_fits_the_item_column_keeps_a_sanitized_audit(string $key): void
+    {
+        $this->withToken($this->managerTokenFor(['system.dictionary.update', 'system.activity-log.view']));
+        $item = DictionaryItem::factory()->create();
+        $raw = str_repeat('[', 99).'{"'.$key.'":"legacy","token":"hidden"}'.str_repeat(']', 99);
+        DB::table('dictionary_items')->where('id', $item->id)->update(['meta' => $raw]);
+
+        $this->patchJson(route('admin.dictionary-items.update', $item), ['meta' => ['fixed' => true]])->assertOk();
+
+        $this->assertSame('{"fixed":true}', json_encode($item->fresh()->meta, JSON_THROW_ON_ERROR));
+        $audit = Activity::query()->forSubject($item)->where('event', 'updated')->sole();
+        $this->assertSame(['fixed' => true], $audit->properties['attributes']['meta']);
+        $sanitized = str_repeat('[', 99).'{"'.$key.'":"legacy"}'.str_repeat(']', 99);
+        $this->assertSame($sanitized, $audit->properties['old']['meta']);
+        $response = $this->getJson(ApiRouting::adminPath('/activity-logs'))->assertOk()->assertDontSee('hidden');
+        $old = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR)->data[0]->properties->old->meta;
+        $this->assertSame($sanitized, json_encode($old, JSON_THROW_ON_ERROR));
+    }
+
     public function test_dictionary_type_deletion_serializes_with_item_creation(): void
     {
         $token = $this->managerTokenFor(['system.dictionary.create', 'system.dictionary.delete']);
@@ -41,7 +83,7 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
                 ]],
             ]);
 
-            $this->assertOneWriteRejected($results);
+            $this->assertDictionaryDeletionRace($results);
 
             if ($results[1]['status'] === 200) {
                 $this->assertModelExists($type);
@@ -68,9 +110,27 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
                 ]],
             ]);
 
-            $this->assertOneWriteRejected($results);
+            $this->assertDictionaryDeletionRace($results);
             $this->assertModelExists($item);
             $this->assertSame($results[1]['status'] === 200 ? $target->id : $sourceId, $item->fresh()->dictionary_type_id);
+        }
+    }
+
+    public function test_concurrent_dictionary_item_deletions_write_a_single_audit(): void
+    {
+        $token = $this->managerTokenFor(['system.dictionary.delete']);
+
+        foreach (range(1, $this->rounds()) as $round) {
+            $item = DictionaryItem::factory()->create();
+            $request = ['method' => 'DELETE', 'path' => '/admin/dictionary-items/'.$item->id, 'payload' => []];
+
+            $results = $this->raceRequests($item, $token, [$request, $request]);
+
+            $statuses = array_column($results, 'status');
+            sort($statuses);
+            $this->assertSame([200, 404], $statuses, json_encode($results, JSON_THROW_ON_ERROR));
+            $this->assertModelMissing($item);
+            $this->assertSame(1, Activity::query()->forSubject($item)->where('event', 'deleted')->count());
         }
     }
 
@@ -85,7 +145,9 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
                 ['method' => 'PATCH', 'path' => '/admin/system-configs/'.$config->id, 'payload' => ['value' => 'not-an-integer']],
             ]);
 
-            $this->assertOneWriteRejected($results);
+            $statuses = array_column($results, 'status');
+            sort($statuses);
+            $this->assertSame([200, 422], $statuses, json_encode($results, JSON_THROW_ON_ERROR));
             $config->refresh();
             $this->assertSame($results[0]['status'] === 200 ? SystemConfig::TYPE_INTEGER : SystemConfig::TYPE_STRING, $config->type);
             $this->assertSame($results[0]['status'] === 200 ? '123' : 'not-an-integer', $config->value);
@@ -235,11 +297,14 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
     /**
      * @param  array<int, array{status: int, body: array<string, mixed>}>  $results
      */
-    private function assertOneWriteRejected(array $results): void
+    private function assertDictionaryDeletionRace(array $results): void
     {
         $statuses = array_column($results, 'status');
-        sort($statuses);
-        $this->assertSame([200, 422], $statuses, json_encode($results, JSON_THROW_ON_ERROR));
+        $this->assertContains($statuses, [[409, 200], [200, 422]], json_encode($results, JSON_THROW_ON_ERROR));
+
+        if ($statuses[1] === 422) {
+            $this->assertNotEmpty($results[1]['body']['errors']['dictionary_type_id']);
+        }
     }
 
     private function rounds(): int

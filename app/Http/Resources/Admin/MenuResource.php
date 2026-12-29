@@ -27,20 +27,22 @@ class MenuResource extends Resource
 
         return [
             'id' => $this->id,
-            'parent_id' => $this->parent_id,
+            'parent_id' => $this->parent_id === null ? null : (int) $this->parent_id,
             'name' => $this->name,
             'code' => $this->code,
             'path' => $this->path,
             'component' => $this->component,
             'icon' => $this->icon,
             'type' => $this->type,
-            'permission_ids' => $permissions->pluck('id')->map(fn (mixed $id): int => (int) $id)->all(),
-            'permission_names' => $permissions->pluck('name')->values()->all(),
-            'permissions' => PermissionResource::collection($permissions),
-            'sort' => $this->sort,
+            'permissions' => $permissions->map(static fn (Permission $permission): array => [
+                'id' => $permission->id,
+                'name' => $permission->name,
+                'display_name' => $permission->display_name,
+                'is_active' => $permission->is_active,
+            ])->all(),
+            'sort' => (int) $this->sort,
             'is_visible' => $this->is_visible,
             'is_active' => $this->is_active,
-            'children' => MenuResource::collection($this->whenLoaded('children')),
             'created_at' => $this->created_at?->format('Y-m-d H:i:s'),
             'updated_at' => $this->updated_at?->format('Y-m-d H:i:s'),
         ];

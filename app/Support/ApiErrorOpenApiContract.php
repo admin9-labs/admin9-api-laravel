@@ -34,6 +34,7 @@ final class ApiErrorOpenApiContract
         Response::HTTP_UNAUTHORIZED => 'ApiUnauthorizedResponse',
         Response::HTTP_FORBIDDEN => 'ApiForbiddenResponse',
         Response::HTTP_NOT_FOUND => 'ApiNotFoundResponse',
+        Response::HTTP_CONFLICT => 'ApiConflictResponse',
         Response::HTTP_REQUEST_ENTITY_TOO_LARGE => 'ApiContentTooLargeResponse',
         Response::HTTP_UNPROCESSABLE_ENTITY => 'ApiValidationErrorResponse',
         Response::HTTP_TOO_MANY_REQUESTS => 'ApiRateLimitResponse',
@@ -80,15 +81,23 @@ final class ApiErrorOpenApiContract
                     $responseCodes[] = Response::HTTP_NOT_FOUND;
                 }
 
-                if (in_array(Response::HTTP_UNPROCESSABLE_ENTITY, $existingResponseCodes, true)) {
+                $conflictingDeletion = in_array($route->getName(), [
+                    'admin.menus.destroy', 'admin.dictionary-types.destroy', 'admin.permissions.destroy', 'admin.roles.destroy',
+                ], true);
+                if ($conflictingDeletion) {
+                    $operation->responses = array_values(array_filter($operation->responses, fn ($response) => $this->responseCode($response) != 422));
+                } elseif (in_array(Response::HTTP_UNPROCESSABLE_ENTITY, $existingResponseCodes, true)) {
                     $responseCodes[] = Response::HTTP_UNPROCESSABLE_ENTITY;
                 }
 
-                if (in_array($route->getName(), [
-                    'admin.users.destroy',
-                    'admin.roles.destroy',
-                    'admin.dictionary-types.destroy',
+                if ($conflictingDeletion || in_array($route->getName(), [
+                    'admin.roles.update', 'admin.files.update', 'admin.users.update',
+                    'admin.users.destroy', 'admin.users.roles.update',
                 ], true)) {
+                    $responseCodes[] = Response::HTTP_CONFLICT;
+                }
+
+                if ($route->getName() === 'admin.users.destroy') {
                     $responseCodes[] = Response::HTTP_UNPROCESSABLE_ENTITY;
                 }
 
@@ -100,7 +109,7 @@ final class ApiErrorOpenApiContract
                     $responseCodes[] = Response::HTTP_TOO_MANY_REQUESTS;
                 }
 
-                if (in_array($route->getName(), ['member.auth.refresh', 'admin.auth.refresh'], true)) {
+                if (in_array($route->getName(), ['member.auth.refresh', 'admin.auth.refresh', 'admin.auth.logout'], true)) {
                     $responseCodes[] = Response::HTTP_SERVICE_UNAVAILABLE;
                 }
 
@@ -108,13 +117,10 @@ final class ApiErrorOpenApiContract
                     $this->replaceResponse($operation, $responseCode, $responseReferences[$responseCode]);
                 }
 
-                if (in_array($route->getName(), ['admin.files.by-url.update', 'admin.files.by-url.destroy'], true)) {
-                    $this->replaceResponse($operation, Response::HTTP_NOT_FOUND, $responseReferences[Response::HTTP_NOT_FOUND]);
-                }
                 if ($route->getName() === 'admin.file-directories.destroy') {
                     $this->replaceResponse($operation, Response::HTTP_CONFLICT, $fileDirectoryConflictReference);
                 }
-                if (in_array($route->getName(), ['admin.files.destroy', 'admin.files.by-url.destroy'], true)) {
+                if ($route->getName() === 'admin.files.destroy') {
                     $this->replaceResponse($operation, Response::HTTP_SERVICE_UNAVAILABLE, $fileDeleteFailedReference);
                 }
 

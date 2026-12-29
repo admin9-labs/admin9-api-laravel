@@ -5,19 +5,23 @@ namespace App\Support;
 use Admin9\ScrambleExtensions\Schema\Types\ClosedObjectType;
 use Admin9\ScrambleExtensions\Schema\Types\ReadOnlyIntegerType;
 use App\Http\Requests\Admin\Auth\ChangePasswordRequest as AdminChangePasswordRequest;
+use App\Http\Requests\Admin\ListPaginatedRequest;
 use App\Http\Requests\Admin\ResetMemberPasswordRequest;
 use App\Http\Requests\Admin\ResetUserPasswordRequest;
 use App\Http\Requests\Admin\StoreDictionaryItemRequest;
 use App\Http\Requests\Admin\StoreFileRequest;
 use App\Http\Requests\Admin\StoreMemberRequest;
 use App\Http\Requests\Admin\StoreMenuRequest;
+use App\Http\Requests\Admin\StoreRoleRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
+use App\Http\Requests\Admin\SyncUserRolesRequest;
 use App\Http\Requests\Admin\UpdateBasicSystemSettingsRequest;
 use App\Http\Requests\Admin\UpdateBrandingSystemSettingsRequest;
 use App\Http\Requests\Admin\UpdateDictionaryItemRequest;
 use App\Http\Requests\Admin\UpdateMemberRequest;
 use App\Http\Requests\Admin\UpdateMemberStatusRequest;
 use App\Http\Requests\Admin\UpdateMenuRequest;
+use App\Http\Requests\Admin\UpdateRoleRequest;
 use App\Http\Requests\Auth\ChangePasswordRequest;
 use App\Http\Resources\Admin\ActivityLogResource;
 use App\Http\Resources\Admin\DictionaryItemResource;
@@ -27,6 +31,7 @@ use App\Http\Resources\Admin\FileResource;
 use App\Http\Resources\Admin\LoginLogResource;
 use App\Http\Resources\Admin\MemberResource;
 use App\Http\Resources\Admin\MenuResource;
+use App\Http\Resources\Admin\NavigationMenuResource;
 use App\Http\Resources\Admin\PermissionResource;
 use App\Http\Resources\Admin\RoleResource;
 use App\Http\Resources\Admin\SystemConfigResource;
@@ -50,123 +55,42 @@ use Dedoc\Scramble\Support\Generator\Types\NumberType;
 use Dedoc\Scramble\Support\Generator\Types\ObjectType;
 use Dedoc\Scramble\Support\Generator\Types\StringType;
 use Dedoc\Scramble\Support\RouteInfo;
+use Illuminate\Support\Reflector;
 use LogicException;
 
 class AdminApiOpenApiContract
 {
-    /**
-     * @var array<int, string>
-     */
-    private const PATCH_ALIAS_OPERATION_IDS = [
-        'admin.files.update',
-        'admin.menus.update',
-        'admin.roles.update',
-        'admin.permissions.update',
-        'admin.users.update',
-        'admin.dictionary-types.update',
-        'admin.dictionary-items.update',
-        'admin.system-configs.update',
-    ];
-
-    /**
-     * @var array<int, string>
-     */
-    private const PAGINATED_RESOURCE_ROUTES = [
-        'admin.activity-logs.index',
-        'admin.dictionary-items.index',
-        'admin.dictionary-types.index',
-        'admin.files.index',
-        'admin.login-logs.index',
-        'admin.members.index',
-        'admin.system-configs.index',
-        'admin.users.index',
-    ];
-
-    /**
-     * @var array<string, string>
-     */
-    private const RESOURCE_RESPONSE_SCHEMAS = [
-        'system-settings.public' => '#/components/schemas/SystemSettingsResource',
-        'admin.system-settings.show' => '#/components/schemas/SystemSettingsResource',
-        'admin.system-settings.basic.update' => '#/components/schemas/SystemSettingsResource',
-        'admin.system-settings.branding.update' => '#/components/schemas/SystemSettingsResource',
-    ];
-
     public function __construct(private FileUploadPolicy $fileUploadPolicy) {}
 
     public function transformOperation(Operation $operation, RouteInfo $routeInfo): void
     {
         $routeName = $routeInfo->route->getName();
-        $this->normalizeResourceResponseEnvelope($operation, $routeName);
+        $paginated = collect($routeInfo->route->signatureParameters())->contains(
+            static fn ($parameter): bool => is_a(Reflector::getParameterClassName($parameter) ?? '', ListPaginatedRequest::class, true),
+        );
+        $this->normalizeResourceResponse($operation, $paginated);
 
-        $queryParameterRenames = match ($routeName) {
-            'admin.activity-logs.index',
-            'admin.login-logs.index',
-            'admin.dictionary-types.index',
-            'admin.system-configs.index' => ['sort' => 'sorts'],
-            'admin.dictionary-items.index' => [
-                'type_code:type$code' => 'type_code',
-                'sort' => 'sorts',
-            ],
-            default => [],
-        };
-        $this->normalizeQueryParameterNames($operation, $queryParameterRenames);
-        $this->normalizeFilterParameterSchemas($operation, $routeName);
-
-        if (in_array($routeName, ['admin.members.index', 'admin.files.index'], true)) {
-            $operation->parameters = array_values(array_filter(
-                $operation->parameters,
-                static fn ($parameter): bool => ! $parameter instanceof Parameter
-                    || ! in_array($parameter->name, ['sort', 'page_size', 'search:name', 'types:type', 'ungrouped:directory_id'], true),
-            ));
-
-            foreach ($operation->parameters as $parameter) {
-                if (! $parameter instanceof Parameter) {
-                    continue;
-                }
-
-                if ($parameter->name === 'search') {
-                    $parameter->description('Substring search. Percent signs (%), underscores (_), and backslashes are matched literally.');
-                    $parameter->setSchema(Schema::fromType((new StringType)->setMax(255)->nullable(true)));
-                }
-                if ($routeName === 'admin.members.index' && $parameter->name === 'is_active') {
-                    $parameter->setSchema(Schema::fromType(new BooleanType));
-                }
+        foreach ($operation->parameters as $parameter) {
+            if (! $parameter instanceof Parameter) {
+                continue;
             }
-        }
-
-        if ($routeName === 'admin.files.index') {
-            foreach ($operation->parameters as $parameter) {
-                if ($parameter instanceof Parameter) {
-                    $description = match ($parameter->name) {
-                        'type' => 'File type. Cannot be combined with types.',
-                        'types[]' => 'File types. Cannot be combined with type.',
-                        'ungrouped' => 'Filter ungrouped files. Cannot be combined with directory_id, including when false.',
-                        'directory_id' => 'Existing directory ID. Cannot be combined with ungrouped.',
-                        default => null,
-                    };
-                    if ($description !== null) {
-                        $parameter->description($description);
-                    }
-                    if ($parameter->name === 'type') {
-                        $parameter->setSchema(Schema::fromType((new StringType)->nullable(true)->enum($this->fileUploadPolicy->types())));
-                    }
-                    if ($parameter->name === 'directory_id') {
-                        $parameter->setSchema(Schema::fromType(new IntegerType));
-                    }
-                }
-
-                if ($parameter instanceof Parameter && $parameter->name === 'types[]') {
-                    $parameter->required = false;
-                    $parameter->setSchema(Schema::fromType(
-                        (new ArrayType)->setMax(5)->setItems((new StringType)->enum($this->fileUploadPolicy->types())),
-                    ));
-                }
+            if ($paginated && $parameter->name === 'page_size') {
+                $parameter->schema?->type->default(ListPaginatedRequest::DEFAULT_PAGE_SIZE);
             }
-        }
-
-        if ($routeName === 'admin.users.index') {
-            $this->addUserPaginationParameters($operation);
+            if ($paginated && $parameter->name === 'keyword') {
+                $parameter->description('Substring search. Percent signs (%), underscores (_), and backslashes are matched literally.');
+            }
+            if ($routeName === 'admin.files.index') {
+                match ($parameter->name) {
+                    'ungrouped' => $parameter->description('Filter ungrouped files. Cannot be combined with directory_id, including when false.'),
+                    'directory_id' => $parameter->description('Existing directory ID. Cannot be combined with ungrouped.'),
+                    'types[]' => $parameter->required(false)->setSchema(Schema::fromType(
+                        (new ArrayType)->setMin(1)->setMax(count($this->fileUploadPolicy->types()))->setUniqueItems(true)
+                            ->setItems((new StringType)->enum($this->fileUploadPolicy->types())),
+                    )),
+                    default => null,
+                };
+            }
         }
 
         if ($routeName === 'admin.activity-logs.index') {
@@ -175,15 +99,6 @@ class AdminApiOpenApiContract
 
         if ($routeName === 'admin.login-logs.index') {
             $this->normalizeLogFilterParameters($operation, ['subject_id']);
-        }
-
-        if ($queryParameterRenames !== []) {
-            $operation->parameters = collect($operation->parameters)
-                ->unique(fn ($parameter): string => $parameter instanceof Parameter
-                    ? $parameter->in.':'.$parameter->name
-                    : spl_object_hash($parameter))
-                ->values()
-                ->all();
         }
 
         if ($routeName === 'admin.files.store' && $operation->requestBodyObject !== null) {
@@ -196,48 +111,29 @@ class AdminApiOpenApiContract
         }
     }
 
-    private function normalizeResourceResponseEnvelope(Operation $operation, ?string $routeName): void
+    private function normalizeResourceResponse(Operation $operation, bool $paginated): void
     {
         foreach ($operation->responses as $response) {
             if (! $response instanceof Response || $response->code !== 200) {
                 continue;
             }
 
-            if (! array_key_exists('application/json', $response->content)) {
+            $envelope = $response->content['application/json']->type ?? null;
+            if (! $envelope instanceof ObjectType) {
                 continue;
             }
 
-            $schema = $response->getContent('application/json');
-            if (! $schema instanceof Schema || ! $schema->type instanceof ObjectType) {
-                continue;
-            }
-
-            $envelope = $schema->type;
-            $resourceResponse = $envelope->properties['data'] ?? null;
-
-            if ($resourceResponse instanceof Reference) {
-                $resourceSchema = $resourceResponse->resolve();
-                $resourceResponse = $resourceSchema instanceof Schema ? $resourceSchema->type : null;
-            }
-
-            if ($resourceResponse instanceof ObjectType && isset(self::RESOURCE_RESPONSE_SCHEMAS[$routeName])) {
-                $envelope->properties['data'] = Reference::fromUri(self::RESOURCE_RESPONSE_SCHEMAS[$routeName]);
-            } elseif ($resourceResponse instanceof ObjectType && array_key_exists('data', $resourceResponse->properties)) {
-                $resourceResponse = $resourceResponse->properties['data'];
-
-                if ($resourceResponse instanceof Reference) {
-                    $resourceSchema = $resourceResponse->resolve();
-                    $resourceResponse = $resourceSchema instanceof Schema ? $resourceSchema->type : null;
+            // Scramble wraps JsonResource in data before Mitoop applies its envelope.
+            $resource = $envelope->properties['data'] ?? null;
+            if ($resource instanceof ObjectType && isset($resource->properties['data'])) {
+                $data = $resource->properties['data'];
+                if ($data instanceof Reference && $data->resolve()?->type instanceof ArrayType) {
+                    $data = $data->resolve()->type;
                 }
-
-                $envelope->properties['data'] = $resourceResponse;
-            } elseif ($resourceResponse instanceof ArrayType) {
-                $envelope->properties['data'] = $resourceResponse;
-            } else {
-                continue;
+                $envelope->properties['data'] = $data;
             }
 
-            if (! in_array($routeName, self::PAGINATED_RESOURCE_ROUTES, true)) {
+            if (! $paginated) {
                 continue;
             }
 
@@ -248,7 +144,6 @@ class AdminApiOpenApiContract
                 ->addProperty('has_more', new BooleanType)
                 ->addProperty('total', new IntegerType)
                 ->setRequired(['pagination', 'page', 'page_size', 'has_more', 'total']);
-
             $envelope->addProperty('meta', $meta);
             $envelope->setRequired(['success', 'code', 'message', 'data', 'meta', 'request_id']);
             $response->description = 'Paginated list';
@@ -345,118 +240,6 @@ class AdminApiOpenApiContract
         }
     }
 
-    public function addPatchAliases(OpenApi $document): void
-    {
-        foreach ($document->paths as $path) {
-            $put = $path->operations['put'] ?? null;
-
-            if (! $put instanceof Operation || ! in_array($put->operationId, self::PATCH_ALIAS_OPERATION_IDS, true)) {
-                continue;
-            }
-
-            $path->addOperation(
-                (clone $put)
-                    ->setMethod('patch')
-                    ->setOperationId(null),
-            );
-        }
-    }
-
-    /**
-     * @param  array<string, string>  $renames
-     */
-    private function normalizeQueryParameterNames(Operation $operation, array $renames): void
-    {
-        foreach ($operation->parameters as $parameter) {
-            if (! $parameter instanceof Parameter || ! isset($renames[$parameter->name])) {
-                continue;
-            }
-
-            $parameter->setName($renames[$parameter->name]);
-
-            if ($parameter->name !== 'sorts') {
-                continue;
-            }
-
-            $allowedSorts = $parameter->schema?->type instanceof StringType
-                ? $parameter->schema->type->enum
-                : [];
-            $sortType = (new StringType)->setMax(255)->nullable(true);
-
-            if ($allowedSorts !== []) {
-                $fields = implode('|', array_map(
-                    static fn (string $field): string => preg_quote($field, '/'),
-                    $allowedSorts,
-                ));
-                $sortType->pattern("^-?(?:{$fields})(?:,-?(?:{$fields}))*$");
-                $parameter->description(
-                    'Comma-separated sort fields. Prefix a field with - for descending order. Allowed fields: '
-                    .implode(', ', $allowedSorts).'.',
-                );
-            }
-
-            $parameter->setSchema(Schema::fromType($sortType));
-        }
-    }
-
-    private function normalizeFilterParameterSchemas(Operation $operation, ?string $routeName): void
-    {
-        $stringLimits = match ($routeName) {
-            'admin.activity-logs.index' => ['log_name' => 255, 'event' => 255, 'subject_type' => 255],
-            'admin.login-logs.index' => ['guard' => 255, 'event' => 255, 'account' => 255],
-            'admin.dictionary-types.index' => ['name' => 100, 'code' => 100, 'keyword' => 255],
-            'admin.dictionary-items.index' => ['type_code' => 100, 'code' => 100, 'name' => 100, 'value' => 255, 'keyword' => 255],
-            'admin.system-configs.index' => ['key' => 150, 'name' => 100, 'config_group' => 100, 'type' => 30, 'keyword' => 255],
-            default => [],
-        };
-        $booleanFields = match ($routeName) {
-            'admin.login-logs.index' => ['successful'],
-            'admin.dictionary-types.index', 'admin.dictionary-items.index' => ['is_active'],
-            'admin.system-configs.index' => ['is_public', 'is_active'],
-            default => [],
-        };
-
-        foreach ($operation->parameters as $parameter) {
-            if (! $parameter instanceof Parameter) {
-                continue;
-            }
-
-            if (isset($stringLimits[$parameter->name])) {
-                $parameter->setSchema(Schema::fromType((new StringType)->setMax($stringLimits[$parameter->name])->nullable(true)));
-            }
-            if (in_array($parameter->name, $booleanFields, true)) {
-                $parameter->setSchema(Schema::fromType((new BooleanType)->nullable(true)));
-            }
-            if ($routeName === 'admin.dictionary-items.index' && $parameter->name === 'dictionary_type_id') {
-                $parameter->setSchema(Schema::fromType((new IntegerType)->setMin(1)->nullable(true)));
-            }
-            if ($routeName === 'admin.login-logs.index' && $parameter->name === 'ip_address') {
-                $parameter->setSchema(Schema::fromType((new StringType)->nullable(true)->setDescription('IPv4 or IPv6 address.')));
-            }
-        }
-    }
-
-    private function addUserPaginationParameters(Operation $operation): void
-    {
-        $parameterNames = collect($operation->parameters)
-            ->filter(fn (mixed $parameter): bool => $parameter instanceof Parameter)
-            ->pluck('name');
-
-        if (! $parameterNames->contains('page_size')) {
-            $operation->parameters[] = Parameter::make('page_size', 'query')
-                ->description('Items per page.')
-                ->setSchema(Schema::fromType(
-                    (new IntegerType)->setMin(1)->setMax(100)->default(15),
-                ));
-        }
-
-        if (! $parameterNames->contains('page')) {
-            $operation->parameters[] = Parameter::make('page', 'query')
-                ->description('Page number.')
-                ->setSchema(Schema::fromType((new IntegerType)->setMin(1)));
-        }
-    }
-
     /**
      * @param  array<int, string>  $idParameterNames
      */
@@ -468,7 +251,8 @@ class AdminApiOpenApiContract
             }
 
             if (in_array($parameter->name, ['created_at', 'created_at[]'], true)) {
-                $parameter->setName('created_at')->required(false);
+                $parameter->setName('created_at[]')->required(false)
+                    ->description('Two inclusive UTC dates (Y-m-d). The start date must be on or before the end date.');
                 $parameter->setSchema(Schema::fromType(
                     (new ArrayType)
                         ->nullable(true)
@@ -476,6 +260,10 @@ class AdminApiOpenApiContract
                         ->setMax(2)
                         ->setItems((new StringType)->format('date'))
                 ));
+            }
+
+            if ($parameter->name === 'ip_address') {
+                $parameter->description('A valid IPv4 or IPv6 address.');
             }
 
             if (in_array($parameter->name, $idParameterNames, true)) {
@@ -596,50 +384,55 @@ class AdminApiOpenApiContract
                 continue;
             }
 
-            $object = $this->objectSchema($document, $requestClass)->clone();
-            $closedObject = (new ClosedObjectType)->addProperties($object);
-            $closedObject->properties = $object->properties;
-            $closedObject->required = $object->required;
-            $this->schema($document, $requestClass)->type = $closedObject;
+            $this->closeRequestSchema($document, $requestClass);
         }
+    }
+
+    /** @param class-string $requestClass */
+    private function closeRequestSchema(OpenApi $document, string $requestClass): void
+    {
+        $object = $this->objectSchema($document, $requestClass);
+        $closedObject = new ClosedObjectType;
+        $closedObject->properties = $object->properties;
+        $closedObject->required = $object->required;
+        $this->schema($document, $requestClass)->type = $closedObject;
     }
 
     private function normalizeMenuSchemas(OpenApi $document): void
     {
+        if ($this->hasSchema($document, NavigationMenuResource::class)) {
+            $this->objectSchema($document, NavigationMenuResource::class)
+                ->addProperty('id', (new ReadOnlyIntegerType)->format('int64'))
+                ->addRequired(['children']);
+        }
+
         if ($this->hasSchema($document, MenuResource::class)) {
             $menuSchema = $this->objectSchema($document, MenuResource::class);
             $menuSchema
                 ->addProperty('id', (new ReadOnlyIntegerType)->format('int64'))
                 ->addProperty('parent_id', (new IntegerType)->format('int64')->nullable(true))
-                ->addProperty('permission_ids', (new ArrayType)->setItems((new IntegerType)->format('int64')))
-                ->addProperty('permission_names', (new ArrayType)->setItems(new StringType))
-                ->addRequired(['permission_ids', 'permission_names', 'permissions']);
-
-            if ($this->hasSchema($document, PermissionResource::class)) {
-                $menuSchema->addProperty(
-                    'permissions',
-                    (new ArrayType)->setItems($document->components->getSchemaReference(
-                        $this->schemaComponentName($document, PermissionResource::class),
-                    )),
-                );
-            }
+                ->addProperty('permissions', (new ArrayType)->setItems(
+                    (new ObjectType)
+                        ->addProperty('id', (new IntegerType)->format('int64'))
+                        ->addProperty('name', new StringType)
+                        ->addProperty('display_name', (new StringType)->nullable(true))
+                        ->addProperty('is_active', new BooleanType)
+                        ->setRequired(['id', 'name', 'display_name', 'is_active'])
+                ))
+                ->addRequired(['permissions']);
         }
 
-        foreach ([StoreMenuRequest::class, UpdateMenuRequest::class] as $schemaClass) {
+        foreach ([StoreMenuRequest::class, UpdateMenuRequest::class, StoreRoleRequest::class, UpdateRoleRequest::class, SyncUserRolesRequest::class] as $schemaClass) {
             if (! $this->hasSchema($document, $schemaClass)) {
                 continue;
             }
 
-            $requestSchema = $this->objectSchema($document, $schemaClass);
-            $requestSchema->addProperty(
-                'permission_ids',
-                (new ArrayType)->setItems((new IntegerType)->format('int64'))
-                    ->setDescription('Distinct permission IDs. Duplicate IDs are rejected.'),
+            $attribute = $schemaClass === SyncUserRolesRequest::class ? 'role_ids' : 'permission_ids';
+            $this->objectSchema($document, $schemaClass)->addProperty(
+                $attribute,
+                (new ArrayType)->setUniqueItems(true)->setItems((new IntegerType)->format('int64')->setMin(1)),
             );
-            unset(
-                $requestSchema->properties['permission_id'],
-                $requestSchema->properties['permission_name'],
-            );
+            $this->closeRequestSchema($document, $schemaClass);
         }
     }
 
@@ -655,7 +448,7 @@ class AdminApiOpenApiContract
             $memberComponent->type = $memberComponent->type->clone();
             $memberComponent->type
                 ->addProperty('id', (new ReadOnlyIntegerType)->format('int64'))
-                ->addProperty('name', new StringType)
+                ->addProperty('name', (new StringType)->nullable(true))
                 ->addProperty('email', (new StringType)->format('email')->nullable(true))
                 ->addProperty('mobile', (new StringType)->nullable(true))
                 ->addProperty('is_active', new BooleanType)
@@ -752,6 +545,11 @@ class AdminApiOpenApiContract
                         ->setDescription($this->fileUploadPolicy->openApiDescription()),
                 )
                 ->addRequired(['file']);
+            unset($storeFileSchema->properties['allowed_types']);
+            $storeFileSchema->addProperty('allowed_types[]', (new ArrayType)
+                ->setDescription('Send each allowed type as a separate multipart field named allowed_types[].')
+                ->setUniqueItems(true)->setMin(1)->setMax(count($this->fileUploadPolicy->types()))
+                ->setItems((new StringType)->enum($this->fileUploadPolicy->types())));
             unset($storeFileSchema->properties['type']);
         }
     }
@@ -787,59 +585,20 @@ class AdminApiOpenApiContract
     /**
      * @param  class-string  $schemaClass
      */
-    private function schemaComponentName(OpenApi $document, string $schemaClass): string
+    private function schemaComponentName(OpenApi $document, string $schemaClass): ?string
     {
-        if (array_key_exists($schemaClass, $document->components->schemas)) {
-            return $schemaClass;
+        foreach ([$schemaClass, str_replace('\\', '.', $schemaClass), class_basename($schemaClass)] as $name) {
+            if (isset($document->components->schemas[$name])) {
+                return $name;
+            }
         }
 
-        $dotNotationClass = str_replace('\\', '.', $schemaClass);
-
-        if (array_key_exists($dotNotationClass, $document->components->schemas)) {
-            return $dotNotationClass;
-        }
-
-        $schemaName = class_basename($schemaClass);
-
-        if (array_key_exists($schemaName, $document->components->schemas)) {
-            return $schemaName;
-        }
-
-        $matchingComponentNames = collect(array_keys($document->components->schemas))
-            ->filter(fn (string $componentName): bool => str_contains(
-                class_basename($componentName),
-                $schemaName,
-            ))
-            ->values();
-
-        if ($matchingComponentNames->count() !== 1) {
-            throw new LogicException(sprintf('Expected one Scramble schema component for [%s].', $schemaClass));
-        }
-
-        return $matchingComponentNames->first();
+        return null;
     }
 
-    /**
-     * @param  class-string  $schemaClass
-     */
+    /** @param class-string $schemaClass */
     private function hasSchema(OpenApi $document, string $schemaClass): bool
     {
-        $schemaName = class_basename($schemaClass);
-
-        if (array_key_exists($schemaClass, $document->components->schemas)
-            || array_key_exists(str_replace('\\', '.', $schemaClass), $document->components->schemas)) {
-            return true;
-        }
-
-        if (array_key_exists($schemaName, $document->components->schemas)) {
-            return true;
-        }
-
-        return collect(array_keys($document->components->schemas))
-            ->filter(fn (string $componentName): bool => str_contains(
-                class_basename($componentName),
-                $schemaName,
-            ))
-            ->count() === 1;
+        return $this->schemaComponentName($document, $schemaClass) !== null;
     }
 }

@@ -28,52 +28,37 @@ class SystemConfigController extends Controller
             SystemConfig::query()
                 ->filter(SystemConfigFilter::class, $request->validated())
                 ->ordered()
-                ->paginate()
+                ->paginate(...$request->pagination())
         );
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreSystemConfigRequest $request): JsonResponse
+    public function store(StoreSystemConfigRequest $request): SystemConfigResource
     {
-        if (SystemSettings::isManagedKey($request->validated('key'))) {
-            throw new ManagedSystemSettingException;
-        }
-
         try {
             $systemConfig = DB::transaction(fn (): SystemConfig => SystemConfig::query()->create($request->validated()));
         } catch (UniqueConstraintViolationException $exception) {
             $this->throwKeyConflict($exception, $request->validated('key'));
         }
 
-        return $this->success([
-            'system_config' => SystemConfigResource::make($systemConfig),
-        ]);
+        return SystemConfigResource::make($systemConfig);
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(SystemConfig $systemConfig): JsonResponse
+    public function show(SystemConfig $systemConfig): SystemConfigResource
     {
-        return $this->success([
-            'system_config' => SystemConfigResource::make($systemConfig),
-        ]);
+        return SystemConfigResource::make($systemConfig);
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(UpdateSystemConfigRequest $request, SystemConfig $systemConfig): JsonResponse
+    public function update(UpdateSystemConfigRequest $request, SystemConfig $systemConfig): SystemConfigResource
     {
-        if (
-            SystemSettings::isManagedKey($systemConfig->key)
-            || SystemSettings::isManagedKey($request->validated('key'))
-        ) {
-            throw new ManagedSystemSettingException;
-        }
-
         try {
             $systemConfig = DB::transaction(function () use ($request, $systemConfig): SystemConfig {
                 $systemConfig = SystemConfig::query()->lockForUpdate()->findOrFail($systemConfig->getKey());
@@ -91,9 +76,7 @@ class SystemConfigController extends Controller
             $this->throwKeyConflict($exception, $request->validated('key', $systemConfig->key), $systemConfig);
         }
 
-        return $this->success([
-            'system_config' => SystemConfigResource::make($systemConfig->refresh()),
-        ]);
+        return SystemConfigResource::make($systemConfig->refresh());
     }
 
     /**

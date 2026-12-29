@@ -53,18 +53,17 @@ class ReservedAdminRole
             ->where('name', self::SUPER_ADMIN)
             ->where('guard_name', self::ADMIN_GUARD)
             ->lockForUpdate()
-            ->first(['id']);
+            ->first(['id', 'name', 'guard_name']);
 
-        if (! $role instanceof Role) {
+        if (! $role instanceof Role || $role->name !== self::SUPER_ADMIN || $role->guard_name !== self::ADMIN_GUARD) {
             return collect();
         }
 
-        return User::query()
+        return $role->users()
             ->where('is_active', true)
-            ->whereHas('roles', fn ($query) => $query->whereKey($role->getKey()))
-            ->orderBy('id')
+            ->orderBy('users.id')
             ->lockForUpdate()
-            ->pluck('id');
+            ->pluck('users.id');
     }
 
     public static function lockUserForUpdate(User $user): User

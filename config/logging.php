@@ -39,6 +39,7 @@ return [
     'query' => [
         'enabled' => env('ENABLE_QUERY_LOG', false),
         'channel' => 'sql',
+        'excluded_tables' => [],
     ],
 
     'operations' => [

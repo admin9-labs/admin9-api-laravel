@@ -125,14 +125,40 @@ class AdminPasswordManagementTest extends TestCase
         $this->assertTrue(Hash::check('password', $target->password));
     }
 
+    public function test_editing_user_details_does_not_grant_password_reset_by_direct_or_role_assignment(): void
+    {
+        $editing = $this->createAdminPermission('system.user.update');
+        $this->createAdminPermission('system.user.reset-password');
+        $role = Role::findOrCreate('editor', 'admin');
+        $role->givePermissionTo($editing);
+        $target = User::factory()->create();
+        $actor = User::factory()->create();
+        $actor->assignRole($role);
+        $direct = User::factory()->create();
+        $direct->givePermissionTo($editing);
+
+        foreach ([$actor, $direct] as $user) {
+            $headers = ['Authorization' => 'Bearer '.$this->adminTokenFor($user)];
+            $this->putJson(route('admin.users.password.update', $target), [
+                'password' => 'replacement-password',
+                'password_confirmation' => 'replacement-password',
+            ], $headers)->assertForbidden();
+            $this->patchJson(route('admin.users.update', $target), ['name' => 'Edited'], $headers)->assertOk();
+        }
+
+        $this->assertSame(1, $target->refresh()->auth_version);
+        $this->assertTrue(Hash::check('password', $target->password));
+        $this->assertDatabaseMissing('activity_log', ['event' => 'password_reset']);
+    }
+
     public function test_authorized_admin_can_reset_another_users_password_and_invalidate_old_tokens(): void
     {
-        $this->createAdminPermission('system.user.update');
+        $this->createAdminPermission('system.user.reset-password');
 
         $actor = User::factory()->create([
             'email' => 'password-reset-actor@example.com',
         ]);
-        $actor->givePermissionTo('system.user.update');
+        $actor->givePermissionTo('system.user.reset-password');
         $actorToken = $this->adminTokenFor($actor);
 
         $target = User::factory()->create([
@@ -163,12 +189,12 @@ class AdminPasswordManagementTest extends TestCase
 
     public function test_admin_cannot_reset_own_password_through_user_management_endpoint(): void
     {
-        $this->createAdminPermission('system.user.update');
+        $this->createAdminPermission('system.user.reset-password');
 
         $admin = User::factory()->create([
             'email' => 'self-password-reset-admin@example.com',
         ]);
-        $admin->givePermissionTo('system.user.update');
+        $admin->givePermissionTo('system.user.reset-password');
         $token = $this->adminTokenFor($admin);
 
         $this->putJson(ApiRouting::path('/admin/users/').$admin->id.'/password', [
@@ -189,12 +215,12 @@ class AdminPasswordManagementTest extends TestCase
 
     public function test_non_super_admin_cannot_reset_reserved_role_holder_passwords(): void
     {
-        $this->createAdminPermission('system.user.update');
+        $this->createAdminPermission('system.user.reset-password');
 
         $actor = User::factory()->create([
             'email' => 'reserved-password-reset-actor@example.com',
         ]);
-        $actor->givePermissionTo('system.user.update');
+        $actor->givePermissionTo('system.user.reset-password');
         $actorToken = $this->adminTokenFor($actor);
 
         $superAdmin = $this->createSuperAdmin('reserved-password-super-admin@example.com');

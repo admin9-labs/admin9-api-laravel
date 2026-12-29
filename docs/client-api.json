@@ -2,7 +2,7 @@
     "openapi": "3.1.2",
     "info": {
         "title": "Admin9 Client API",
-        "version": "0.1.0",
+        "version": "1.0.0",
         "description": "Laravel 13 backend API for the Admin9 middle/back-office application."
     },
     "servers": [

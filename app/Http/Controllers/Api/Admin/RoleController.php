@@ -2,20 +2,18 @@
 
 namespace App\Http\Controllers\Api\Admin;
 
-use App\Exceptions\ClientSafeException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreRoleRequest;
-use App\Http\Requests\Admin\SyncRolePermissionsRequest;
 use App\Http\Requests\Admin\UpdateRoleRequest;
 use App\Http\Resources\Admin\RoleResource;
 use App\Http\Resources\Admin\RoleResourceCollection;
 use App\Models\Permission;
 use App\Support\Admin\ReservedAdminRole;
+use App\Support\Admin\UniqueField;
 use App\Support\Audit\AdminActivityRecorder;
-use Closure;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -36,112 +34,30 @@ class RoleController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreRoleRequest $request): JsonResponse
+    public function store(StoreRoleRequest $request): RoleResource
     {
-        /** @var array<int, string> $permissions */
-        $permissions = $request->validated('permissions', []);
-        $shouldSyncPermissions = $request->has('permissions');
-
-        $role = $this->runRoleWriteTransaction($permissions, function (Collection $permissions) use ($request, $shouldSyncPermissions): Role {
-            $role = Role::query()->create([
-                'name' => $request->validated('name'),
-                'guard_name' => 'admin',
-            ]);
-
-            if ($shouldSyncPermissions) {
-                $role->syncPermissions($permissions);
-            }
-
-            $role = $role->refresh()->load('permissions');
-            $this->activityRecorder->record($role, 'created', [
-                'attributes' => [
-                    'name' => $role->name,
-                    'guard_name' => $role->guard_name,
-                    'permissions' => $role->permissions->pluck('name')->values()->all(),
-                ],
-            ]);
-
-            return $role;
-        });
-
-        return $this->success([
-            'role' => RoleResource::make($role),
-        ]);
+        return RoleResource::make($this->saveRole($request->validated()));
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(Role $role): JsonResponse
+    public function show(Role $role): RoleResource
     {
         $this->abortIfNotAdminGuard($role);
 
-        return $this->success([
-            'role' => RoleResource::make($role->load('permissions')),
-        ]);
+        return RoleResource::make($role->load('permissions'));
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(UpdateRoleRequest $request, Role $role): JsonResponse
+    public function update(UpdateRoleRequest $request, Role $role): RoleResource
     {
         $this->abortIfNotAdminGuard($role);
         $this->abortIfReservedRole($role);
 
-        /** @var array<int, string> $permissions */
-        $permissions = $request->validated('permissions', []);
-        $shouldSyncPermissions = $request->has('permissions');
-
-        $role = $this->runRoleWriteTransaction($permissions, function (Collection $permissions) use ($request, $role, $shouldSyncPermissions): Role {
-            $role = $this->lockRoleForUpdate($role);
-            $role->update($request->safe(['name']));
-
-            if ($shouldSyncPermissions) {
-                $role->syncPermissions($permissions);
-            }
-
-            $role = $role->refresh()->load('permissions');
-            $this->activityRecorder->record($role, 'updated', [
-                'attributes' => [
-                    'name' => $role->name,
-                    'guard_name' => $role->guard_name,
-                    'permissions' => $role->permissions->pluck('name')->values()->all(),
-                ],
-            ]);
-
-            return $role;
-        });
-
-        return $this->success([
-            'role' => RoleResource::make($role),
-        ]);
-    }
-
-    public function syncPermissions(SyncRolePermissionsRequest $request, Role $role): JsonResponse
-    {
-        $this->abortIfNotAdminGuard($role);
-        $this->abortIfReservedRole($role);
-
-        /** @var array<int, string> $permissions */
-        $permissions = $request->validated('permissions');
-
-        $role = $this->runRoleWriteTransaction($permissions, function (Collection $permissions) use ($role): Role {
-            $role = $this->lockRoleForUpdate($role);
-            $role->syncPermissions($permissions);
-            $role = $role->refresh()->load('permissions');
-            $this->activityRecorder->record($role, 'permissions_synced', [
-                'attributes' => [
-                    'permissions' => $role->permissions->pluck('name')->values()->all(),
-                ],
-            ]);
-
-            return $role;
-        });
-
-        return $this->success([
-            'role' => RoleResource::make($role),
-        ]);
+        return RoleResource::make($this->saveRole($request->validated(), $role));
     }
 
     /**
@@ -164,33 +80,63 @@ class RoleController extends Controller
     }
 
     /**
-     * @param  array<int, string>  $permissions
-     * @param  Closure(Collection<int, Permission>): Role  $callback
+     * @param  array{name?: string, permission_ids?: list<int>}  $attributes
      */
-    private function runRoleWriteTransaction(array $permissions, Closure $callback): Role
+    private function saveRole(array $attributes, ?Role $role = null): Role
     {
-        return DB::transaction(function () use ($permissions, $callback): Role {
-            $selectedPermissions = Permission::query()
-                ->admin()
-                ->whereIn('name', $permissions)
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get();
+        return DB::transaction(function () use ($attributes, $role): Role {
+            $permissions = null;
+            if (isset($attributes['permission_ids'])) {
+                $permissions = Permission::query()
+                    ->admin()
+                    ->whereKey($attributes['permission_ids'])
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
 
-            if ($selectedPermissions->count() !== count(array_unique($permissions))) {
-                throw new ClientSafeException(
-                    'One or more selected permissions no longer exist.',
-                    null,
-                    422,
-                    422,
-                );
+                if ($permissions->count() !== count($attributes['permission_ids'])) {
+                    throw ValidationException::withMessages([
+                        'permission_ids' => ['One or more selected permissions no longer exist.'],
+                    ]);
+                }
             }
 
-            $role = $callback($selectedPermissions);
+            $properties = [];
+            if ($role === null) {
+                $role = UniqueField::save(new Role(['name' => $attributes['name'], 'guard_name' => 'admin']), 'name', 'guard_name');
+                $event = 'created';
+            } else {
+                $role = $this->lockRoleForUpdate($role)->load('permissions');
+                $properties['old'] = $this->auditAttributes($role);
+                if (isset($attributes['name'])) {
+                    UniqueField::save($role->fill(['name' => $attributes['name']]), 'name', 'guard_name');
+                }
+                $event = 'updated';
+            }
+
+            if ($permissions !== null) {
+                $role->syncPermissions($permissions);
+            }
+
+            $role->loadMissing('permissions');
+            $properties['attributes'] = $this->auditAttributes($role);
+            $this->activityRecorder->record($role, $event, $properties);
             DB::afterCommit(fn () => app(PermissionRegistrar::class)->forgetCachedPermissions());
 
             return $role;
-        }, 3);
+        }, attempts: 3);
+    }
+
+    /**
+     * @return array{name: string, guard_name: string, permissions: list<string>}
+     */
+    private function auditAttributes(Role $role): array
+    {
+        return [
+            'name' => $role->name,
+            'guard_name' => $role->guard_name,
+            'permissions' => $role->permissions->pluck('name')->values()->all(),
+        ];
     }
 
     private function lockRoleForUpdate(Role $role): Role
@@ -209,6 +155,6 @@ class RoleController extends Controller
 
     private function abortIfReservedRole(Role $role): void
     {
-        abort_if(ReservedAdminRole::isReserved($role), 422, 'Reserved roles cannot be modified.');
+        abort_if(ReservedAdminRole::isReserved($role), 409, 'Reserved roles cannot be modified.');
     }
 }

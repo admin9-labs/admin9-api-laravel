@@ -18,7 +18,7 @@ class UpdatePermissionRequest extends EfficientFormRequest
         $permission = $this->route('permission');
 
         return [
-            'name' => ['sometimes', 'required', 'string', 'max:125', 'regex:/^[a-z][a-z0-9_\.-]*(\.[a-z][a-z0-9_\.-]*)+$/', Rule::unique(Permission::class, 'name')->where('guard_name', 'admin')->ignore($permission)],
+            'name' => ['sometimes', 'required', 'string', 'min:1', 'max:125', 'regex:/^[a-z][a-z0-9_\.-]*(\.[a-z][a-z0-9_\.-]*)+$/', Rule::unique(Permission::class, 'name')->where('guard_name', 'admin')->ignore($permission)],
             'display_name' => ['nullable', 'string', 'max:125'],
             'group' => ['nullable', 'string', 'max:125'],
             'description' => ['nullable', 'string', 'max:1000'],

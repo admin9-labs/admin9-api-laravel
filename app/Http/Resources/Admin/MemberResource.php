@@ -20,7 +20,7 @@ class MemberResource extends Resource
     {
         return [
             'id' => $this->id,
-            'name' => (string) $this->name,
+            'name' => $this->name === '' ? null : $this->name,
             'email' => $this->email,
             'mobile' => $this->mobile,
             'is_active' => $this->is_active,

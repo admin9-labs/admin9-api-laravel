@@ -4,11 +4,9 @@ namespace App\Http\Requests\Admin;
 
 use App\Support\Admin\ReservedAdminRole;
 use Illuminate\Validation\Rule;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
-use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
-class UpdateRoleRequest extends EfficientFormRequest
+class UpdateRoleRequest extends StoreRoleRequest
 {
     /**
      * Get the validation rules that apply to the request.
@@ -18,9 +16,8 @@ class UpdateRoleRequest extends EfficientFormRequest
     public function rules(): array
     {
         return [
-            'name' => ['sometimes', 'required', 'string', 'max:100', Rule::notIn(ReservedAdminRole::names()), Rule::unique(Role::class, 'name')->where('guard_name', 'admin')->ignore($this->route('role'))],
-            'permissions' => ['sometimes', 'array'],
-            'permissions.*' => ['string', Rule::exists(Permission::class, 'name')->where('guard_name', 'admin')],
+            ...parent::rules(),
+            'name' => ['sometimes', 'required', 'string', 'min:1', 'max:100', Rule::notIn(ReservedAdminRole::names()), Rule::unique(Role::class, 'name')->where('guard_name', 'admin')->ignore($this->route('role'))],
         ];
     }
 }

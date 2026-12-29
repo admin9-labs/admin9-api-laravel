@@ -29,10 +29,10 @@ class NativePackageIntegrationTest extends TestCase
         $configurationCount = SystemConfig::query()->count();
         [$method, $path, $payload] = match ($operation) {
             'create menu' => ['POST', '/menus', ['type' => []]],
-            'update menu' => ['PUT', '/menus/'.$menu->id, ['name' => [], 'type' => []]],
-            'update dictionary item' => ['PUT', '/dictionary-items/'.$item->id, ['name' => [], 'code' => []]],
+            'update menu' => ['PATCH', '/menus/'.$menu->id, ['name' => [], 'type' => []]],
+            'update dictionary item' => ['PATCH', '/dictionary-items/'.$item->id, ['name' => [], 'code' => []]],
             'create configuration' => ['POST', '/system-configs', ['name' => [], 'type' => 'json', 'value' => []]],
-            'update configuration' => ['PUT', '/system-configs/'.$configuration->id, ['name' => [], 'type' => 'json', 'value' => []]],
+            'update configuration' => ['PATCH', '/system-configs/'.$configuration->id, ['name' => [], 'type' => 'json', 'value' => []]],
         };
 
         $this->json($method, ApiRouting::adminPath($path), $payload, $headers)

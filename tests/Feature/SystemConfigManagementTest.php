@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Routing\Redirector;
 use Illuminate\Routing\Route;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
 use Tests\TestCase;
@@ -37,16 +38,17 @@ class SystemConfigManagementTest extends TestCase
             'type' => SystemConfig::TYPE_STRING,
             'config_group' => 'site',
             'is_public' => true,
-            'sort' => 10,
+            'sort' => '10',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.key', 'site.name')
-            ->assertJsonPath('data.system_config.value', 'Admin9')
-            ->assertJsonPath('data.system_config.is_public', true)
+            ->assertJsonPath('data.key', 'site.name')
+            ->assertJsonPath('data.sort', 10)
+            ->assertJsonPath('data.value', 'Admin9')
+            ->assertJsonPath('data.is_public', true)
             ->assertHeader('X-Request-Id');
 
-        $configId = $create->json('data.system_config.id');
+        $configId = $create->json('data.id');
         $this->assertIsInt($configId);
 
         $this->postJson(ApiRouting::path('/admin/system-configs'), [
@@ -93,7 +95,7 @@ class SystemConfigManagementTest extends TestCase
         $this->getJson(ApiRouting::path('/admin/system-configs/').$flags->id, ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.value', true);
+            ->assertJsonPath('data.value', true);
 
         $this->patchJson(ApiRouting::path('/admin/system-configs/').$configId, [
             'value' => '{invalid-json',
@@ -110,8 +112,8 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.name', '站点设置')
-            ->assertJsonPath('data.system_config.value.title', 'Admin9');
+            ->assertJsonPath('data.name', '站点设置')
+            ->assertJsonPath('data.value.title', 'Admin9');
 
         /** @var Activity $activity */
         $activity = Activity::query()
@@ -186,7 +188,7 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.value', 123);
+            ->assertJsonPath('data.value', 123);
 
         $this->postJson(ApiRouting::path('/admin/system-configs'), [
             'name' => 'Valid boolean',
@@ -196,7 +198,7 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.value', false);
+            ->assertJsonPath('data.value', false);
 
         $this->postJson(ApiRouting::path('/admin/system-configs'), [
             'name' => 'Valid json',
@@ -206,7 +208,7 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.value.enabled', true);
+            ->assertJsonPath('data.value.enabled', true);
     }
 
     public function test_system_config_rejects_array_types_without_server_errors(): void
@@ -233,6 +235,8 @@ class SystemConfigManagementTest extends TestCase
         foreach ([
             ['payload' => ['type' => SystemConfig::TYPE_INTEGER], 'concurrent' => ['value' => 'not-an-integer']],
             ['payload' => ['value' => 'not-an-integer'], 'concurrent' => ['type' => SystemConfig::TYPE_INTEGER]],
+            ['payload' => ['type' => SystemConfig::TYPE_JSON], 'concurrent' => ['value' => '1e400']],
+            ['payload' => ['value' => '[1e400]'], 'concurrent' => ['type' => SystemConfig::TYPE_JSON]],
         ] as $case) {
             $config = SystemConfig::factory()->create([
                 'type' => SystemConfig::TYPE_STRING,
@@ -283,7 +287,7 @@ class SystemConfigManagementTest extends TestCase
     {
         $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.config.create'])];
 
-        foreach (['{}', '[]', '{"options":{},"values":[]}', '"text"', '42', 'false', 'null'] as $index => $value) {
+        foreach (['{}', '[]', '{"options":{},"values":[]}', '"text"', '42', '1.25e308', 'false', 'null'] as $index => $value) {
             $response = $this->postJson(ApiRouting::path('/admin/system-configs'), [
                 'name' => 'JSON shape',
                 'key' => 'shape.'.$index,
@@ -291,10 +295,81 @@ class SystemConfigManagementTest extends TestCase
                 'value' => $value,
             ], $headers)->assertOk();
 
-            $actual = json_decode($response->getContent())->data->system_config->value;
+            $actual = json_decode($response->getContent())->data->value;
             $this->assertEquals(json_decode($value), $actual);
             $this->assertSame(get_debug_type(json_decode($value)), get_debug_type($actual));
         }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function unrepresentableJsonValues(): array
+    {
+        return [
+            'scalar overflow' => ['1e400'],
+            'nested overflow' => ['{"values":[false,{"number":-1e400}]}'],
+            'too deep to decode the list' => [str_repeat('[', 509).'0'.str_repeat(']', 509)],
+            'too deep to encode the list' => [str_repeat('[', 510).'0'.str_repeat(']', 510)],
+        ];
+    }
+
+    #[DataProvider('unrepresentableJsonValues')]
+    public function test_unrepresentable_json_returns_422_without_writes_or_audit(string $value): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.config.create', 'system.config.update'])];
+        $path = ApiRouting::path('/admin/system-configs');
+        $json = SystemConfig::factory()->create(['type' => SystemConfig::TYPE_JSON, 'value' => 'false']);
+        $text = SystemConfig::factory()->create(['type' => SystemConfig::TYPE_STRING, 'value' => $value]);
+        $activityCount = Activity::query()->count();
+
+        $this->postJson($path, [
+            'name' => 'Invalid JSON', 'key' => 'invalid.output', 'type' => SystemConfig::TYPE_JSON, 'value' => $value,
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('value');
+        $this->patchJson($path.'/'.$json->id, ['value' => $value], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('value');
+        $this->patchJson($path.'/'.$text->id, ['type' => SystemConfig::TYPE_JSON], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('value');
+
+        $this->assertDatabaseMissing('system_configs', ['key' => 'invalid.output']);
+        $this->assertSame('false', $json->refresh()->value);
+        $this->assertSame(SystemConfig::TYPE_STRING, $text->refresh()->type);
+        $this->assertSame($activityCount, Activity::query()->count());
+    }
+
+    #[DataProvider('unrepresentableJsonValues')]
+    public function test_unrepresentable_stored_json_reads_as_null_until_explicitly_repaired(string $value): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.config.view', 'system.config.update'])];
+        $path = ApiRouting::path('/admin/system-configs');
+        $config = SystemConfig::factory()->create(['type' => SystemConfig::TYPE_JSON, 'value' => $value]);
+        $activityCount = Activity::query()->count();
+
+        $this->getJson($path.'/'.$config->id, $headers)
+            ->assertOk()->assertJsonStructure(['data' => ['value']])->assertJsonPath('data.value', null);
+        $this->getJson($path.'?type=json', $headers)
+            ->assertOk()->assertJsonPath('data.0.id', $config->id)->assertJsonPath('data.0.value', null);
+        $this->assertSame($value, $config->refresh()->value);
+        $this->assertSame($activityCount, Activity::query()->count());
+
+        $this->patchJson($path.'/'.$config->id, ['value' => '{"values":[false,null,1.25]}'], $headers)
+            ->assertOk()->assertJsonPath('data.value.values', [false, null, 1.25]);
+        $this->assertSame('{"values":[false,null,1.25]}', $config->refresh()->value);
+        $this->assertSame($activityCount + 1, Activity::query()->count());
+    }
+
+    public function test_deep_json_that_fits_the_list_envelope_round_trips(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.config.create', 'system.config.view'])];
+        $path = ApiRouting::path('/admin/system-configs');
+        $value = str_repeat('[', 508).'0'.str_repeat(']', 508);
+
+        $this->postJson($path, [
+            'name' => 'Deep JSON', 'key' => 'deep.output', 'type' => SystemConfig::TYPE_JSON, 'value' => $value,
+        ], $headers)->assertOk();
+
+        $response = $this->getJson($path.'?type=json', $headers)->assertOk();
+        $this->assertSame($value, json_encode($response->json('data.0.value'), JSON_THROW_ON_ERROR));
     }
 
     public function test_system_config_sort_must_fit_its_database_column(): void
@@ -317,13 +392,13 @@ class SystemConfigManagementTest extends TestCase
         foreach (SystemConfig::allowedTypes() as $type) {
             $response = $this->postJson(ApiRouting::path('/admin/system-configs'), [
                 'name' => 'Nullable config', 'key' => 'nullable.'.$type, 'type' => $type, 'value' => null,
-            ], $headers)->assertOk()->assertJsonPath('data.system_config.value', null);
-            $id = $response->json('data.system_config.id');
+            ], $headers)->assertOk()->assertJsonPath('data.value', null);
+            $id = $response->json('data.id');
             $value = $type === SystemConfig::TYPE_BOOLEAN ? 'true' : '123';
 
             $this->patchJson(ApiRouting::path('/admin/system-configs/').$id, ['value' => $value], $headers)->assertOk();
             $this->patchJson(ApiRouting::path('/admin/system-configs/').$id, ['value' => null], $headers)
-                ->assertOk()->assertJsonPath('data.system_config.value', null);
+                ->assertOk()->assertJsonPath('data.value', null);
             $this->assertNull(SystemConfig::query()->findOrFail($id)->value);
         }
     }
@@ -384,8 +459,8 @@ class SystemConfigManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.system_config.name', '普通公开配置更新')
-            ->assertJsonPath('data.system_config.value.title', 'Admin9');
+            ->assertJsonPath('data.name', '普通公开配置更新')
+            ->assertJsonPath('data.value.title', 'Admin9');
     }
 
     public function test_system_config_filters_use_package_like_resolvers_for_keyword_search(): void

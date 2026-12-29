@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use JsonException;
 
 class DictionaryItemController extends Controller
 {
@@ -29,55 +30,51 @@ class DictionaryItemController extends Controller
                 ->with('type')
                 ->filter(DictionaryItemFilter::class, $request->validated())
                 ->ordered()
-                ->paginate()
+                ->paginate(...$request->pagination())
         );
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreDictionaryItemRequest $request): JsonResponse
+    public function store(StoreDictionaryItemRequest $request): DictionaryItemResource
     {
-        $dictionaryItem = DB::transaction(function () use ($request): DictionaryItem {
-            $this->lockDictionaryType((int) $request->validated('dictionary_type_id'));
-            $this->validateUniqueCode($request->validated('dictionary_type_id'), $request->validated('code'));
+        $data = $this->validatedAttributes($request);
+        $dictionaryItem = DB::transaction(function () use ($data): DictionaryItem {
+            $this->lockDictionaryType((int) $data['dictionary_type_id']);
+            $this->validateUniqueCode($data['dictionary_type_id'], $data['code']);
 
-            return DictionaryItem::query()->create($request->validated());
+            return DictionaryItem::query()->create($data);
         }, attempts: 3);
 
-        return $this->success([
-            'dictionary_item' => DictionaryItemResource::make($dictionaryItem->load('type')),
-        ]);
+        return DictionaryItemResource::make($dictionaryItem->load('type'));
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(DictionaryItem $dictionaryItem): JsonResponse
+    public function show(DictionaryItem $dictionaryItem): DictionaryItemResource
     {
-        return $this->success([
-            'dictionary_item' => DictionaryItemResource::make($dictionaryItem->load('type')),
-        ]);
+        return DictionaryItemResource::make($dictionaryItem->load('type'));
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(UpdateDictionaryItemRequest $request, DictionaryItem $dictionaryItem): JsonResponse
+    public function update(UpdateDictionaryItemRequest $request, DictionaryItem $dictionaryItem): DictionaryItemResource
     {
-        $dictionaryItem = DB::transaction(function () use ($request, $dictionaryItem): DictionaryItem {
+        $data = $this->validatedAttributes($request);
+        $dictionaryItem = DB::transaction(function () use ($data, $dictionaryItem): DictionaryItem {
             $dictionaryItem = DictionaryItem::query()->lockForUpdate()->findOrFail($dictionaryItem->getKey());
-            $typeId = (int) $request->validated('dictionary_type_id', $dictionaryItem->dictionary_type_id);
+            $typeId = (int) ($data['dictionary_type_id'] ?? $dictionaryItem->dictionary_type_id);
             $this->lockDictionaryType($typeId);
-            $this->validateUniqueCode($typeId, $request->validated('code', $dictionaryItem->code), $dictionaryItem);
-            $dictionaryItem->update($request->validated());
+            $this->validateUniqueCode($typeId, $data['code'] ?? $dictionaryItem->code, $dictionaryItem);
+            $dictionaryItem->update($data);
 
             return $dictionaryItem;
         }, attempts: 3);
 
-        return $this->success([
-            'dictionary_item' => DictionaryItemResource::make($dictionaryItem->refresh()->load('type')),
-        ]);
+        return DictionaryItemResource::make($dictionaryItem->refresh()->load('type'));
     }
 
     /**
@@ -86,10 +83,27 @@ class DictionaryItemController extends Controller
     public function destroy(DictionaryItem $dictionaryItem): JsonResponse
     {
         DB::transaction(function () use ($dictionaryItem): void {
-            $dictionaryItem->delete();
-        });
+            DictionaryItem::query()->lockForUpdate()->findOrFail($dictionaryItem->getKey())->delete();
+        }, attempts: 3);
 
         return $this->success(message: 'deleted');
+    }
+
+    /** @return array<string, mixed> */
+    private function validatedAttributes(StoreDictionaryItemRequest|UpdateDictionaryItemRequest $request): array
+    {
+        $data = $request->validated();
+
+        // Laravel decodes both objects and lists as arrays. Recover only the validated JSON field.
+        if (is_array($data['meta'] ?? null) && $request->isJson() && $request->json()->has('meta')) {
+            try {
+                $data['meta'] = json_decode($request->getContent(), flags: JSON_THROW_ON_ERROR)->meta;
+            } catch (JsonException) {
+                throw ValidationException::withMessages(['meta' => [__('validation.json', ['attribute' => 'meta'])]]);
+            }
+        }
+
+        return $data;
     }
 
     private function lockDictionaryType(int $id): void

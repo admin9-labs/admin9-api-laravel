@@ -59,7 +59,7 @@ class OpenApiPartitionTest extends TestCase
                     if (! in_array($method, ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'], true)) {
                         continue;
                     }
-                    $id = $operation['operationId'] ?? $operations['put']['operationId'].'.patch';
+                    $id = $operation['operationId'];
                     $actual[$id] = strtoupper($method).' '.preg_replace('/\{[^}]+\}/', '{}', ltrim($path, '/'));
 
                     if ($id !== 'system-settings.public') {
@@ -81,7 +81,7 @@ class OpenApiPartitionTest extends TestCase
             }
 
             foreach (array_diff($route->methods(), ['HEAD']) as $method) {
-                $id = $route->getName().($method === 'PATCH' && in_array('PUT', $route->methods(), true) ? '.patch' : '');
+                $id = $route->getName();
                 $expected[$id] = $method.' '.preg_replace('/\{[^}]+\}/', '{}', $route->uri());
             }
         }

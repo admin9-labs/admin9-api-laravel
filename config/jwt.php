@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Auth\JwtBlacklistStorage;
 use PHPOpenSourceSaver\JWTAuth\Providers\Auth\Illuminate;
 use PHPOpenSourceSaver\JWTAuth\Providers\JWT\Lcobucci;
 
@@ -321,6 +322,6 @@ return [
         |
         */
 
-        'storage' => PHPOpenSourceSaver\JWTAuth\Providers\Storage\Illuminate::class,
+        'storage' => JwtBlacklistStorage::class,
     ],
 ];

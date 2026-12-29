@@ -91,7 +91,9 @@ class AdminRbacTest extends TestCase
 
         $leaf = Menu::query()->where('seed_key', 'admin9.core.system.roles.delete')->firstOrFail();
         $leaf->update(['code' => 'custom.roles.remove']);
-        $token = $this->managerTokenFor(['system.menu.delete']);
+        $manager = User::factory()->create();
+        $manager->givePermissionTo('system.menu.delete');
+        $token = $this->adminTokenFor($manager);
 
         $this->deleteJson(
             ApiRouting::path('/admin/menus/').$leaf->id,
@@ -274,10 +276,10 @@ class AdminRbacTest extends TestCase
             ->where('is_system', true)
             ->get();
 
-        $this->assertCount(37, $permissions);
+        $this->assertCount(38, $permissions);
         $this->assertContains('system.activity-log.view', $permissions->pluck('name'));
         $this->assertContains('system.login-log.view', $permissions->pluck('name'));
-        $this->assertContains('system.member.invalidate_sessions', $permissions->pluck('name'));
+        $this->assertContains('system.member.invalidate-sessions', $permissions->pluck('name'));
         $this->assertContains('system.file.delete', $permissions->pluck('name'));
 
         $permissions->each(function (Permission $permission): void {
@@ -297,10 +299,10 @@ class AdminRbacTest extends TestCase
         $rolePage = Menu::query()->where('code', 'system.roles')->firstOrFail();
         $roleCreate = Menu::query()->where('code', 'system.roles.create')->firstOrFail();
         $assignRole = Menu::query()->where('code', 'system.users.assign-role')->firstOrFail();
-        $memberPage = Menu::query()->where('code', 'SystemMember')->firstOrFail();
-        $filePage = Menu::query()->where('code', 'system.file')->firstOrFail();
-        $systemSettingsPage = Menu::query()->where('code', 'system.configs')->firstOrFail();
-        $systemSettingsUpdate = Menu::query()->where('code', 'system.configs.update')->firstOrFail();
+        $memberPage = Menu::query()->where('code', 'system.members')->firstOrFail();
+        $filePage = Menu::query()->where('code', 'system.files')->firstOrFail();
+        $systemSettingsPage = Menu::query()->where('code', 'system.settings')->firstOrFail();
+        $systemSettingsUpdate = Menu::query()->where('code', 'system.settings.update')->firstOrFail();
         $logs = Menu::query()->where('code', 'system.logs')->firstOrFail();
 
         $this->assertSame(Menu::TYPE_DIRECTORY, $system->type);
@@ -310,17 +312,17 @@ class AdminRbacTest extends TestCase
         $this->assertSame($rolePage->id, $roleCreate->parent_id);
         $this->assertSame(['system.role.create'], $roleCreate->permissions()->pluck('name')->all());
         $this->assertSame(['system.user.assign-role'], $assignRole->permissions()->pluck('name')->all());
-        $this->assertSame('SystemMember', $memberPage->code);
+        $this->assertSame('system.members', $memberPage->code);
         $this->assertSame('/system/members', $memberPage->path);
         $this->assertSame(['system.member.view'], $memberPage->permissions()->pluck('name')->all());
         $this->assertEqualsCanonicalizing([
             'system.member.create',
             'system.member.update',
             'system.member.status',
-            'system.member.reset_password',
-            'system.member.invalidate_sessions',
+            'system.member.reset-password',
+            'system.member.invalidate-sessions',
         ], $memberPage->children()->with('permissions')->get()->flatMap->permissions->pluck('name')->all());
-        $this->assertFalse(Menu::query()->where('code', 'SystemMember.delete')->exists());
+        $this->assertFalse(Menu::query()->where('code', 'system.members.delete')->exists());
         $this->assertSame(Menu::TYPE_PAGE, $filePage->type);
         $this->assertSame('/system/file', $filePage->path);
         $this->assertSame(['system.file.view'], $filePage->permissions()->pluck('name')->all());
@@ -332,10 +334,10 @@ class AdminRbacTest extends TestCase
         $this->assertSame('系统设置', $systemSettingsPage->name);
         $this->assertSame(Menu::TYPE_PAGE, $systemSettingsPage->type);
         $this->assertSame(['system.config.view'], $systemSettingsPage->permissions()->pluck('name')->all());
-        $this->assertSame(['system.configs.update'], $systemSettingsPage->children()->pluck('code')->all());
+        $this->assertSame(['system.settings.update'], $systemSettingsPage->children()->pluck('code')->all());
         $this->assertSame(Menu::TYPE_BUTTON, $systemSettingsUpdate->type);
         $this->assertSame(['system.config.update'], $systemSettingsUpdate->permissions()->pluck('name')->all());
-        $this->assertFalse(Menu::query()->whereIn('code', ['system.configs.create', 'system.configs.delete'])->exists());
+        $this->assertFalse(Menu::query()->whereIn('code', ['system.settings.create', 'system.settings.delete'])->exists());
         $this->assertFalse($roleCreate->is_visible);
         $this->assertFalse(Menu::query()->where('code', 'system.activity-logs')->exists());
         $this->assertFalse(Menu::query()->where('code', 'system.login-logs')->exists());
@@ -354,7 +356,7 @@ class AdminRbacTest extends TestCase
     {
         Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
 
-        $systemSettingsPage = Menu::query()->where('code', 'system.configs')->firstOrFail();
+        $systemSettingsPage = Menu::query()->where('code', 'system.settings')->firstOrFail();
         $role = Role::query()->where('name', 'system-admin')->where('guard_name', 'admin')->firstOrFail();
 
         Schema::create('role_menu', function (Blueprint $table): void {
@@ -389,7 +391,7 @@ class AdminRbacTest extends TestCase
             $this->assertSame('系统设置', $systemSettingsPage->name);
             $this->assertEqualsCanonicalizing([
                 'system.configs.create',
-                'system.configs.update',
+                'system.settings.update',
                 'system.configs.delete',
             ], $systemSettingsPage->children()->pluck('code')->all());
             $this->assertSame(2, Menu::query()->whereIn('id', $obsoleteMenuIds)->count());
@@ -482,8 +484,8 @@ class AdminRbacTest extends TestCase
     {
         Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
 
-        $systemSettingsPage = Menu::query()->where('code', 'system.configs')->firstOrFail();
-        $systemSettingsPage->update(['name' => '系统配置']);
+        $systemSettingsPage = Menu::query()->where('code', 'system.settings')->firstOrFail();
+        $systemSettingsPage->update(['name' => '系统配置', 'code' => 'system.configs']);
         $role = Role::query()->where('name', 'system-admin')->where('guard_name', 'admin')->firstOrFail();
 
         Schema::create('role_menu', function (Blueprint $table): void {
@@ -526,7 +528,7 @@ class AdminRbacTest extends TestCase
 
     public function test_permission_managed_admin_routes_declare_existing_seed_permission_names(): void
     {
-        Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
+        $this->seed();
 
         $seededPermissionNames = Permission::query()
             ->where('guard_name', 'admin')
@@ -542,7 +544,9 @@ class AdminRbacTest extends TestCase
     {
         Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
 
-        $routePermissionNames = $this->managedAdminPermissionNames();
+        $routePermissionNames = $this->managedAdminPermissionNames()
+            ->intersect(Permission::query()->where('guard_name', 'admin')->where('is_system', true)->pluck('name'))
+            ->values();
         $menus = Menu::query()
             ->whereHas('permissions')
             ->with('permissions')
@@ -585,7 +589,7 @@ class AdminRbacTest extends TestCase
         $this->assertSame(1, Role::query()->where('name', 'system-admin')->where('guard_name', 'admin')->count());
     }
 
-    public function test_seeder_syncs_system_admin_to_built_in_permissions(): void
+    public function test_seeder_grants_built_in_permissions_to_new_system_admin_role(): void
     {
         Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
 
@@ -597,6 +601,50 @@ class AdminRbacTest extends TestCase
 
         $this->assertGreaterThan(0, $builtInPermissionCount);
         $this->assertSame($builtInPermissionCount, $systemAdmin->permissions()->count());
+    }
+
+    public function test_reseeding_adds_missing_definitions_without_resetting_permission_metadata_or_role_grants(): void
+    {
+        $this->seed(AdminRbacSeeder::class);
+        $role = Role::findByName('system-admin', 'admin');
+        $role->revokePermissionTo('system.user.update');
+        $custom = $this->createAdminPermission('project.report.view');
+        $role->givePermissionTo($custom);
+        $metadata = [
+            'display_name' => '自定义名称',
+            'group' => 'project',
+            'description' => '自定义说明',
+            'sort' => 901,
+            'is_active' => false,
+        ];
+        $permission = Permission::findByName('system.user.delete', 'admin');
+        $permission->update($metadata);
+        Permission::findByName('system.config.create', 'admin')->delete();
+
+        $this->seed();
+        $this->seed(AdminRbacSeeder::class);
+
+        $this->assertDatabaseHas('permissions', ['id' => $permission->id, ...$metadata]);
+        $this->assertDatabaseHas('permissions', ['name' => 'system.config.create', 'guard_name' => 'admin', 'is_system' => true]);
+        $this->assertTrue($role->refresh()->hasPermissionTo($custom));
+        $this->assertFalse($role->hasPermissionTo('system.user.update'));
+        $this->assertFalse($role->hasPermissionTo('system.config.create'));
+    }
+
+    public function test_seeder_cannot_take_over_a_project_permission_with_a_builtin_name(): void
+    {
+        $custom = $this->createAdminPermission('system.user.update', ['is_active' => false]);
+
+        try {
+            $this->seed(AdminRbacSeeder::class);
+            $this->fail('A permission name collision must abort seeding.');
+        } catch (LogicException $exception) {
+            $this->assertStringContainsString('system.user.update', $exception->getMessage());
+        }
+
+        $this->assertDatabaseHas('permissions', ['id' => $custom->id, 'is_system' => false, 'is_active' => false]);
+        $this->assertDatabaseMissing('permissions', ['name' => 'system.user.view']);
+        $this->assertDatabaseCount('role_has_permissions', 0);
     }
 
     public function test_seeder_preserves_dynamic_permissions(): void
@@ -621,7 +669,7 @@ class AdminRbacTest extends TestCase
             ->filter(fn (Route $route): bool => str_starts_with((string) $route->getName(), 'admin.'))
             ->flatMap(fn (Route $route): array => $route->gatherMiddleware())
             ->filter(fn (string $middleware): bool => str_starts_with($middleware, 'permission:'))
-            ->map(fn (string $middleware): string => str($middleware)->after('permission:')->before(',')->toString())
+            ->flatMap(fn (string $middleware): array => explode('|', str($middleware)->after('permission:')->before(',')->toString()))
             ->unique()
             ->sort()
             ->values();

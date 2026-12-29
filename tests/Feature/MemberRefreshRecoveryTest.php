@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Actions\Admin\ManageMember;
+use App\Models\LoginLog;
 use App\Models\Member;
 use App\Models\MemberAuthSession;
 use App\Models\MemberTokenRefresh;
 use App\Models\User;
 use App\Support\ApiRouting;
+use App\Support\Auth\MemberSessionManager;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -24,6 +26,87 @@ use Tests\TestCase;
 class MemberRefreshRecoveryTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    public function test_login_response_failure_does_not_record_a_success_or_change_the_last_login(): void
+    {
+        $this->failResponseReadOnce();
+        $member = Member::factory()->create();
+        $payload = ['account' => $member->email, 'password' => 'password'];
+        $this->assertDatabaseCount(MemberAuthSession::class, 0);
+        $this->postJson(route('member.auth.login'), $payload)
+            ->assertInternalServerError()->assertHeaderMissing('Retry-After')->assertJsonMissingPath('data.access_token');
+
+        $this->assertDatabaseCount(MemberAuthSession::class, 0);
+        $this->assertNull($member->fresh()->last_login_at);
+        $this->assertNull($member->fresh()->last_login_ip);
+        $success = LoginLog::query()->where(['guard' => 'member', 'event' => 'login', 'successful' => true]);
+        $this->assertSame(0, $success->count());
+
+        $login = $this->postJson(route('member.auth.login'), $payload)->assertOk();
+        $login->assertJsonPath('data.member.last_login_at', $member->fresh()->last_login_at->format('Y-m-d H:i:s'));
+        $this->assertSame($login->json('request_id'), $success->sole()->request_id);
+        $session = MemberAuthSession::query()->sole();
+        $this->assertSame($member->id, $session->member_id);
+        $this->assertNull($session->revoked_at);
+        $this->assertTrue($session->expires_at->isFuture());
+        $this->getJson(route('member.auth.me'), $this->headers($login->json('data.access_token')))->assertOk();
+    }
+
+    public function test_failed_login_response_leaves_an_existing_session_and_login_information_unchanged(): void
+    {
+        $this->freezeTime();
+        $this->failResponseReadOnce();
+        $member = Member::factory()->create(['last_login_at' => now()->subDay(), 'last_login_ip' => '192.0.2.1']);
+        $token = app(MemberSessionManager::class)->login($member, ['password' => 'password'])['token'];
+        $original = MemberAuthSession::query()->sole();
+        $before = $member->refresh()->getAttributes();
+        $this->travel(10)->seconds();
+
+        $payload = ['account' => $member->email, 'password' => 'password'];
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.7'])
+            ->postJson(route('member.auth.login'), $payload)
+            ->assertInternalServerError()->assertJsonMissingPath('data.access_token');
+
+        $this->assertSame($before, $member->refresh()->getAttributes());
+        $this->assertDatabaseCount(MemberAuthSession::class, 1);
+        $this->assertSame($original->getAttributes(), MemberAuthSession::query()->sole()->getAttributes());
+        $success = LoginLog::query()->where(['guard' => 'member', 'event' => 'login', 'successful' => true]);
+        $this->assertSame(0, $success->count());
+        $this->getJson(route('member.auth.me'), $this->headers($token))->assertOk();
+
+        $retry = $this->postJson(route('member.auth.login'), $payload)->assertOk();
+        $this->assertSame($retry->json('request_id'), $success->sole()->request_id);
+        $this->assertSame(2, MemberAuthSession::query()->whereNull('revoked_at')->where('expires_at', '>', now())->count());
+        $this->assertSame($original->getAttributes(), $original->fresh()->getAttributes());
+        $this->postJson(route('member.auth.logout'), headers: $this->headers($retry->json('data.access_token')))->assertOk();
+        $this->getJson(route('member.auth.me'), $this->headers($token))->assertOk();
+    }
+
+    public function test_refresh_only_logs_the_successful_retry_when_response_construction_fails(): void
+    {
+        $this->freezeTime();
+        $this->failResponseReadOnce('refresh');
+        [$member, $source] = $this->login();
+        $this->refreshToken($source)->assertServiceUnavailable()
+            ->assertHeader('Retry-After', '1')->assertJsonMissingPath('data.access_token');
+        $success = LoginLog::query()->where(['guard' => 'member', 'event' => 'refresh', 'successful' => true]);
+        $this->assertSame(0, $success->count());
+        $result = MemberTokenRefresh::query()->sole();
+        $expiry = $result->expires_at;
+        $this->assertSame(now()->addSeconds(30)->timestamp, $expiry->timestamp);
+
+        $this->travel(20)->seconds();
+        $retry = $this->refreshToken($source)->assertOk();
+        $this->assertTrue($result->token === $retry->json('data.access_token'));
+        $this->assertSame($expiry->timestamp, $result->fresh()->expires_at->timestamp);
+        $log = $success->sole();
+        $this->assertSame($member->id, $log->subject_id);
+        $this->assertSame($retry->json('request_id'), $log->request_id);
+
+        $this->travel(11)->seconds();
+        $this->refreshToken($source)->assertUnauthorized();
+        $this->assertSame(1, $success->count());
+    }
 
     public function test_lost_response_retry_returns_the_same_token_with_its_remaining_lifetime(): void
     {
@@ -188,14 +271,14 @@ class MemberRefreshRecoveryTest extends TestCase
         return [['identity'], ['guard'], ['version'], ['session'], ['provider']];
     }
 
-    public function test_legacy_refresh_retries_adopt_only_one_session(): void
+    public function test_refresh_retries_without_sid_never_create_a_session_or_recovery_record(): void
     {
         $member = Member::factory()->create();
-        $legacy = Auth::guard('member')->login($member);
-        $first = $this->refreshToken($legacy)->assertOk()->json('data.access_token');
-        $this->refreshToken($legacy)->assertOk()->assertJsonPath('data.access_token', $first);
-        $this->assertSame(1, MemberAuthSession::query()->count());
-        $this->assertSame(1, MemberTokenRefresh::query()->count());
+        $token = Auth::guard('member')->login($member);
+        $this->refreshToken($token)->assertUnauthorized();
+        $this->refreshToken($token)->assertUnauthorized();
+        $this->assertDatabaseCount(MemberAuthSession::class, 0);
+        $this->assertDatabaseCount(MemberTokenRefresh::class, 0);
     }
 
     public function test_expired_successors_are_not_returned_even_within_the_recovery_window(): void
@@ -264,15 +347,61 @@ class MemberRefreshRecoveryTest extends TestCase
         $this->assertSame(1, MemberTokenRefresh::query()->count());
     }
 
-    public function test_legacy_logout_revokes_a_session_adopted_before_blacklist_failure(): void
+    public function test_logout_revokes_the_session_even_after_a_refresh_blacklist_failure(): void
     {
         $this->failNextRevocationWrite();
-        $source = Auth::guard('member')->login(Member::factory()->create());
+        [, $source] = $this->login();
         $this->refreshToken($source)->assertServiceUnavailable();
         $session = MemberAuthSession::query()->sole();
         $this->postJson(ApiRouting::path('/auth/logout'), headers: $this->headers($source))->assertOk();
         $this->assertNotNull($session->refresh()->revoked_at);
         $this->refreshToken($source)->assertUnauthorized();
+    }
+
+    public function test_a_matching_jti_cannot_recover_or_revoke_a_session_without_sid(): void
+    {
+        $this->failNextRevocationWrite();
+        [, $source] = $this->login();
+        $this->refreshToken($source)->assertServiceUnavailable();
+        $record = MemberTokenRefresh::query()->sole();
+        $jwt = app(JWT::class);
+        $claims = $jwt->manager()->decode(new Token($source))->toArray();
+        unset($claims['sid']);
+        $withoutSession = $jwt->manager()->encode($jwt->factory()->customClaims($claims)->make(true))->get();
+        $payload = $jwt->manager()->decode(new Token($withoutSession));
+        $this->assertSame($claims['jti'], $payload->get('jti'));
+        $this->assertArrayNotHasKey('sid', $payload->toArray());
+
+        $this->postJson(ApiRouting::path('/auth/logout'), headers: $this->headers($withoutSession))->assertUnauthorized();
+        $this->refreshToken($withoutSession)->assertUnauthorized();
+        $this->assertNull(MemberAuthSession::query()->sole()->revoked_at);
+        $this->assertNull($record->refresh()->blacklisted_at);
+        $this->refreshToken($source)->assertOk()->assertJsonPath('data.access_token', $record->token);
+    }
+
+    private function failResponseReadOnce(string $action = 'login'): void
+    {
+        $store = new class($action) extends ArrayStore
+        {
+            public function __construct(private ?string $action)
+            {
+                parent::__construct();
+            }
+
+            public function get(mixed $key): mixed
+            {
+                if ($this->action !== null && request()->routeIs('member.auth.'.$this->action)
+                    && in_array('tokenRemainingSeconds', array_column(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), 'function'), true)) {
+                    $this->action = null;
+                    throw new RuntimeException('Response blacklist read unavailable.');
+                }
+
+                return parent::get($key);
+            }
+        };
+        Cache::getFacadeRoot()->extend('response-failure', fn (): Repository => new Repository($store));
+        config(['cache.default' => 'response-failure', 'cache.stores.response-failure' => ['driver' => 'response-failure']]);
+        $this->app->forgetInstance('cache.store');
     }
 
     private function failNextRevocationWrite(bool $throws = true): void

@@ -8,7 +8,6 @@ use App\Http\Resources\Admin\UserResource;
 use App\Models\User;
 use App\Support\Admin\ReservedAdminRole;
 use App\Support\Audit\AdminActivityRecorder;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -18,43 +17,49 @@ class UserRoleController extends Controller
 {
     public function __construct(private AdminActivityRecorder $activityRecorder) {}
 
-    public function update(SyncUserRolesRequest $request, User $user): JsonResponse
+    public function update(SyncUserRolesRequest $request, User $user): UserResource
     {
-        $roles = $request->validated('roles');
+        $roleIds = $request->validated('role_ids');
         $actor = $request->user('admin');
 
-        $user = DB::transaction(function () use ($actor, $roles, $user): User {
+        $user = DB::transaction(function () use ($actor, $roleIds, $user): User {
             $activeSuperAdminIds = ReservedAdminRole::activeSuperAdminIdsForUpdate();
             $user = ReservedAdminRole::lockUserForUpdate($user);
             $selectedRoles = Role::query()
                 ->where('guard_name', 'admin')
-                ->whereIn('name', $roles)
+                ->whereKey($roleIds)
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get();
 
-            if ($selectedRoles->count() !== count(array_unique($roles))) {
+            if ($selectedRoles->count() !== count($roleIds)) {
                 throw ValidationException::withMessages([
-                    'roles' => ['One or more selected roles are unavailable or duplicated.'],
+                    'role_ids' => ['One or more selected roles are unavailable.'],
                 ]);
             }
 
             $roles = $selectedRoles->pluck('name')->all();
+            $this->assertLastSuperAdminKeepsRole($user, $roles, $activeSuperAdminIds);
 
-            if (! $actor instanceof User || ! ReservedAdminRole::userIsSuperAdmin($actor)) {
+            if (! $actor instanceof User || ! $activeSuperAdminIds->contains($actor->getKey())) {
                 if (ReservedAdminRole::userHasReservedRole($user)) {
                     throw ValidationException::withMessages([
-                        'roles' => ['Only super-admin users may manage accounts with reserved admin roles.'],
+                        'role_ids' => ['Only super-admin users may manage accounts with reserved admin roles.'],
                     ]);
                 }
 
-                $this->assertReservedRolesUnchanged($user, $roles);
+                if (array_intersect($roles, ReservedAdminRole::names()) !== []) {
+                    throw ValidationException::withMessages([
+                        'role_ids' => ['Only super-admin users may grant or remove reserved admin roles.'],
+                    ]);
+                }
             }
 
-            $this->assertLastSuperAdminKeepsRole($user, $roles, $activeSuperAdminIds);
+            $oldRoles = $user->roles()->pluck('name')->all();
             $user->syncRoles($selectedRoles);
             $user = $user->refresh()->load('roles');
             $this->activityRecorder->record($user, 'roles_synced', [
+                'old' => ['roles' => $oldRoles],
                 'attributes' => [
                     'roles' => $user->roles->pluck('name')->values()->all(),
                 ],
@@ -63,34 +68,7 @@ class UserRoleController extends Controller
             return $user;
         }, attempts: 3);
 
-        return $this->success([
-            'user' => UserResource::make($user),
-        ]);
-    }
-
-    /**
-     * @param  array<int, string>  $roles
-     */
-    private function assertReservedRolesUnchanged(User $user, array $roles): void
-    {
-        $currentReservedRoles = $user->roles()
-            ->where('guard_name', 'admin')
-            ->whereIn('name', ReservedAdminRole::names())
-            ->pluck('name')
-            ->sort()
-            ->values()
-            ->all();
-        $nextReservedRoles = collect($roles)
-            ->intersect(ReservedAdminRole::names())
-            ->sort()
-            ->values()
-            ->all();
-
-        if ($currentReservedRoles !== $nextReservedRoles) {
-            throw ValidationException::withMessages([
-                'roles' => ['Only super-admin users may grant or remove reserved admin roles.'],
-            ]);
-        }
+        return UserResource::make($user);
     }
 
     /**
@@ -103,10 +81,6 @@ class UserRoleController extends Controller
             return;
         }
 
-        if (ReservedAdminRole::isLastActiveSuperAdmin($user, $activeSuperAdminIds)) {
-            throw ValidationException::withMessages([
-                'roles' => ['The last active super-admin cannot lose the super-admin role.'],
-            ]);
-        }
+        abort_if(ReservedAdminRole::isLastActiveSuperAdmin($user, $activeSuperAdminIds), 409, 'The last active super-admin cannot lose the super-admin role.');
     }
 }

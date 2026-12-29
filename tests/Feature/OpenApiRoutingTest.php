@@ -159,18 +159,8 @@ PHP_SCRIPT;
 
         $cache = $this->temporaryPath.'/foreign-cache.php';
         file_put_contents($cache, '<?php throw new RuntimeException("Foreign cache must not be loaded");');
-        $database = $this->temporaryPath.'/docs_test.sqlite';
-        touch($database);
-        $migration = $this->process([PHP_BINARY, 'artisan', 'migrate', '--force', '--no-interaction'], ['DB_DATABASE' => $database]);
-        $migration->run();
-        $this->assertTrue($migration->isSuccessful(), $migration->getOutput().$migration->getErrorOutput());
-        $workspace = $this->temporaryPath.'/workspace';
+        [$workspace, $database] = $this->createExportWorkspace();
         $files = new Filesystem;
-        $files->makeDirectory($workspace);
-        $files->copy(base_path('composer.json'), $workspace.'/composer.json');
-        foreach (['artisan', 'vendor'] as $path) {
-            $files->link(base_path($path), $workspace.'/'.$path);
-        }
         $process = $this->process(['composer', 'docs:api'], [
             'APP_URL' => 'https://foreign.example.test',
             'API_ROUTE_PREFIX' => 'foreign/client',
@@ -190,8 +180,72 @@ PHP_SCRIPT;
             $this->assertSame($contents, file_get_contents($workspace.'/docs/'.$audience.'-api.json'));
             $this->assertSame($contents, file_get_contents(base_path('docs/'.$audience.'-api.json')));
         }
+        $check = $this->process(['composer', 'docs:api:check'], ['DB_DATABASE' => $database]);
+        $check->setWorkingDirectory($workspace);
+        $check->run();
+        $this->assertTrue($check->isSuccessful(), $check->getErrorOutput());
+
+        $files->put($workspace.'/docs/admin-api.json', 'local changes');
+        $files->delete($workspace.'/docs/client-api.json');
+        $check->run();
+        $this->assertFalse($check->isSuccessful());
+        $this->assertStringContainsString('docs/admin-api.json', $check->getErrorOutput());
+        $this->assertStringContainsString('docs/client-api.json', $check->getErrorOutput());
+        $this->assertSame('local changes', $files->get($workspace.'/docs/admin-api.json'));
+        $this->assertFileDoesNotExist($workspace.'/docs/client-api.json');
+
         $this->assertSame('<?php throw new RuntimeException("Foreign cache must not be loaded");', file_get_contents($cache));
         $this->assertFileDoesNotExist(base_path('docs/api.json'));
+    }
+
+    public function test_failed_second_document_replacement_preserves_local_changes_and_cleans_up(): void
+    {
+        [$workspace, $database] = $this->createExportWorkspace();
+        $docs = $workspace.'/docs';
+        mkdir($docs);
+        file_put_contents($docs.'/client-api.json', 'local changes');
+        mkdir($docs.'/admin-api.json');
+        file_put_contents($docs.'/admin-api.json/local', 'keep me');
+        mkdir($workspace.'/temp');
+        $process = $this->process([PHP_BINARY, 'tools/export-api.php'], [
+            'DB_DATABASE' => $database,
+            'TMPDIR' => $workspace.'/temp',
+        ]);
+        $process->setWorkingDirectory($workspace);
+
+        $process->run();
+
+        $this->assertFalse($process->isSuccessful());
+        $this->assertStringContainsString('docs/admin-api.json', $process->getErrorOutput());
+        $this->assertSame('local changes', file_get_contents($docs.'/client-api.json'));
+        $this->assertSame('keep me', file_get_contents($docs.'/admin-api.json/local'));
+        $this->assertSame(['.', '..', 'admin-api.json', 'client-api.json'], scandir($docs));
+        $this->assertSame(['.', '..'], scandir($workspace.'/temp'));
+
+        unlink($docs.'/client-api.json');
+        $process->run();
+        $this->assertFalse($process->isSuccessful());
+        $this->assertFileDoesNotExist($docs.'/client-api.json');
+        $this->assertSame(['.', '..', 'admin-api.json'], scandir($docs));
+    }
+
+    /** @return array{string, string} */
+    private function createExportWorkspace(): array
+    {
+        $database = $this->temporaryPath.'/docs_test.sqlite';
+        touch($database);
+        $migration = $this->process([PHP_BINARY, 'artisan', 'migrate', '--force', '--no-interaction'], ['DB_DATABASE' => $database]);
+        $migration->run();
+        $this->assertTrue($migration->isSuccessful(), $migration->getOutput().$migration->getErrorOutput());
+        $workspace = $this->temporaryPath.'/workspace';
+        $files = new Filesystem;
+        $files->makeDirectory($workspace);
+        $files->copy(base_path('composer.json'), $workspace.'/composer.json');
+        foreach (['artisan', 'vendor', 'tools'] as $path) {
+            $files->link(base_path($path), $workspace.'/'.$path);
+        }
+
+        return [$workspace, $database];
     }
 
     /** @param array<string, string> $environment */

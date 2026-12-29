@@ -21,6 +21,7 @@ use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
@@ -44,15 +45,16 @@ class DictionaryManagementTest extends TestCase
             'name' => '状态字典',
             'code' => 'status',
             'description' => '通用状态',
-            'sort' => 10,
+            'sort' => '10',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.dictionary_type.code', 'status')
-            ->assertJsonPath('data.dictionary_type.is_active', true)
+            ->assertJsonPath('data.code', 'status')
+            ->assertJsonPath('data.sort', 10)
+            ->assertJsonPath('data.is_active', true)
             ->assertHeader('X-Request-Id');
 
-        $typeId = $createType->json('data.dictionary_type.id');
+        $typeId = $createType->json('data.id');
         $this->assertIsInt($typeId);
 
         $this->postJson(ApiRouting::path('/admin/dictionary-types'), [
@@ -65,19 +67,21 @@ class DictionaryManagementTest extends TestCase
             ->assertHeader('X-Request-Id');
 
         $enabled = $this->postJson(ApiRouting::path('/admin/dictionary-items'), [
-            'dictionary_type_id' => $typeId,
+            'dictionary_type_id' => (string) $typeId,
             'name' => '启用',
             'code' => 'enabled',
             'value' => '1',
             'meta' => ['color' => 'green'],
-            'sort' => 20,
+            'sort' => '20',
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.dictionary_item.code', 'enabled')
-            ->assertJsonPath('data.dictionary_item.type.code', 'status');
+            ->assertJsonPath('data.code', 'enabled')
+            ->assertJsonPath('data.dictionary_type_id', $typeId)
+            ->assertJsonPath('data.sort', 20)
+            ->assertJsonPath('data.type.code', 'status');
 
-        $itemId = $enabled->json('data.dictionary_item.id');
+        $itemId = $enabled->json('data.id');
         $this->assertIsInt($itemId);
 
         $this->postJson(ApiRouting::path('/admin/dictionary-items'), [
@@ -117,8 +121,8 @@ class DictionaryManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.dictionary_item.name', '已启用')
-            ->assertJsonPath('data.dictionary_item.is_active', false);
+            ->assertJsonPath('data.name', '已启用')
+            ->assertJsonPath('data.is_active', false);
 
         /** @var Activity $activity */
         $activity = Activity::query()
@@ -166,9 +170,37 @@ class DictionaryManagementTest extends TestCase
         ], ['Authorization' => 'Bearer '.$token])
             ->assertStatus(422)
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422);
+            ->assertJsonPath('code', 422)
+            ->assertJsonValidationErrors('code');
 
         $this->assertSame($sourceType->id, $movingItem->refresh()->dictionary_type_id);
+    }
+
+    #[TestWith(['POST', '{"overflow":1e400}'])]
+    #[TestWith(['POST', '[false,{"nested":[-1e400]}]'])]
+    #[TestWith(['PATCH', '[1e400]'])]
+    #[TestWith(['PATCH', '{"nested":{"overflow":-1e400}}'])]
+    public function test_unencodable_meta_is_rejected_before_writing_or_auditing(string $method, string $meta): void
+    {
+        $token = $this->managerTokenFor(['system.dictionary.create', 'system.dictionary.update']);
+        $item = DictionaryItem::factory()->create(['meta' => ['keep' => true]])->refresh();
+        $before = $item->getAttributes();
+        $auditCount = Activity::count();
+        $path = $method === 'POST' ? route('admin.dictionary-items.store') : route('admin.dictionary-items.update', $item);
+        $fields = $method === 'POST' ? '"name":"New","code":"new","dictionary_type_id":'.$item->dictionary_type_id.',' : '';
+
+        $this->call($method, $path, server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_AUTHORIZATION' => 'Bearer '.$token,
+        ], content: '{'.$fields.'"meta":'.$meta.'}')
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 422)
+            ->assertJsonValidationErrors('meta');
+
+        $this->assertDatabaseCount('dictionary_items', 1);
+        $this->assertSame($before, $item->refresh()->getAttributes());
+        $this->assertDatabaseCount('activity_log', $auditCount);
     }
 
     public function test_dictionary_item_meta_accepts_objects_lists_empty_arrays_and_null(): void
@@ -177,22 +209,25 @@ class DictionaryManagementTest extends TestCase
         $headers = ['Authorization' => 'Bearer '.$token];
         $type = DictionaryType::factory()->create();
 
-        foreach ([['color' => 'green', 'nested' => ['enabled' => true]], ['green', 7, null, ['enabled' => true]], [], null] as $index => $meta) {
+        foreach ([['color' => 'green', 'nested' => ['enabled' => true]], ['green', 7, null, ['enabled' => true]], ['enabled' => false, 'nested' => [0, 1.25, null]], [], null] as $index => $meta) {
             $response = $this->postJson(ApiRouting::adminPath('/dictionary-items'), [
                 'dictionary_type_id' => $type->id,
                 'name' => 'Metadata shape',
                 'code' => 'meta_shape_'.$index,
                 'meta' => $meta,
-            ], $headers)->assertOk()->assertJsonPath('data.dictionary_item.meta', $meta);
+            ], $headers)->assertOk()->assertJsonPath('data.meta', $meta);
 
-            $id = $response->json('data.dictionary_item.id');
+            $id = $response->json('data.id');
             $this->getJson(ApiRouting::adminPath('/dictionary-items/').$id, $headers)
-                ->assertOk()->assertJsonPath('data.dictionary_item.meta', $meta);
+                ->assertOk()->assertJsonPath('data.meta', $meta);
 
             $this->patchJson(ApiRouting::adminPath('/dictionary-items/').$id, ['meta' => $meta], $headers)
-                ->assertOk()->assertJsonPath('data.dictionary_item.meta', $meta);
+                ->assertOk()->assertJsonPath('data.meta', $meta);
 
-            $this->assertSame($meta, DictionaryItem::query()->findOrFail($id)->meta);
+            $this->assertSame(
+                json_encode($meta, JSON_THROW_ON_ERROR),
+                json_encode(DictionaryItem::query()->findOrFail($id)->meta, JSON_THROW_ON_ERROR),
+            );
         }
 
         foreach (['invalid', 12, true] as $meta) {
@@ -220,10 +255,11 @@ class DictionaryManagementTest extends TestCase
         $item = DictionaryItem::factory()->create(['dictionary_type_id' => $type->id]);
 
         $this->deleteJson(ApiRouting::path('/admin/dictionary-types/').$type->id, [], ['Authorization' => 'Bearer '.$token])
-            ->assertStatus(422)
+            ->assertConflict()
             ->assertJsonPath('success', false)
-            ->assertJsonPath('code', 422)
-            ->assertJsonValidationErrors('dictionary_type');
+            ->assertJsonPath('code', 409)
+            ->assertJsonPath('message', 'Dictionary types with items cannot be deleted.')
+            ->assertJsonCount(0, 'errors');
 
         $this->assertModelExists($type);
         $this->assertModelExists($item);
@@ -347,10 +383,41 @@ class DictionaryManagementTest extends TestCase
 
         $this->deleteJson(ApiRouting::path('/admin/dictionary-types/').$type->id, [], [
             'Authorization' => 'Bearer '.$token,
-        ])->assertUnprocessable();
+        ])->assertConflict();
 
         $this->assertTrue($inserted);
         $this->assertModelExists($type);
+    }
+
+    public function test_dictionary_item_deleted_after_binding_returns_404_without_a_duplicate_audit(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.dictionary.delete'])];
+        $item = DictionaryItem::factory()->create();
+        Event::listen('eloquent.retrieved: '.DictionaryItem::class, static function () use ($item): void {
+            $item->delete();
+        });
+
+        $this->deleteJson(ApiRouting::adminPath('/dictionary-items/'.$item->id), [], $headers)
+            ->assertNotFound();
+
+        $this->assertModelMissing($item);
+        $this->assertSame(1, Activity::query()->forSubject($item)->where('event', 'deleted')->count());
+    }
+
+    public function test_dictionary_item_deletion_audits_the_latest_name_inside_the_transaction(): void
+    {
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.dictionary.delete'])];
+        $item = DictionaryItem::factory()->create(['name' => 'Original']);
+        Event::listen(TransactionBeginning::class, static function () use ($item): void {
+            DictionaryItem::query()->whereKey($item->id)->update(['name' => 'Latest']);
+        });
+
+        $this->deleteJson(ApiRouting::adminPath('/dictionary-items/'.$item->id), [], $headers)
+            ->assertOk();
+
+        $this->assertModelMissing($item);
+        $audit = Activity::query()->forSubject($item)->where('event', 'deleted')->sole();
+        $this->assertSame('Latest', $audit->properties['old']['name']);
     }
 
     public function test_dictionary_item_rejects_nested_type_ids_without_server_errors(): void

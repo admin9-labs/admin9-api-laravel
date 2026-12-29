@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\DictionaryType;
 use App\Models\SystemConfig;
 use App\Support\ApiRouting;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Carbon;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
 use Tests\TestCase;
@@ -40,6 +42,15 @@ class AdminListInputValidationTest extends TestCase
         return [
             'dictionary type name array' => ['dictionary-types', 'system.dictionary.view', 'name', ['bad']],
             'dictionary type keyword array' => ['dictionary-types', 'system.dictionary.view', 'keyword', ['bad']],
+            'dictionary type unsearchable keyword' => ['dictionary-types', 'system.dictionary.view', 'keyword', "\x01"],
+            'dictionary type zero page size' => ['dictionary-types', 'system.dictionary.view', 'page_size', 0],
+            'dictionary type oversized page' => ['dictionary-types', 'system.dictionary.view', 'page_size', 101],
+            'page offset overflow' => ['users', 'system.user.view', 'page', PHP_INT_MAX],
+            'dictionary type zero page' => ['dictionary-types', 'system.dictionary.view', 'page', 0],
+            'dictionary type wrong sort key' => ['dictionary-types', 'system.dictionary.view', 'sort', 'name'],
+            'dictionary type unknown sort column' => ['dictionary-types', 'system.dictionary.view', 'sorts', 'name,-value'],
+            'dictionary type missing sort column' => ['dictionary-types', 'system.dictionary.view', 'sorts', 'id,,name'],
+            'dictionary type malformed sort direction' => ['dictionary-types', 'system.dictionary.view', 'sorts', '--name'],
             'dictionary item value array' => ['dictionary-items', 'system.dictionary.view', 'value', ['bad']],
             'dictionary item identifier array' => ['dictionary-items', 'system.dictionary.view', 'dictionary_type_id', ['bad']],
             'configuration keyword array' => ['system-configs', 'system.config.view', 'keyword', ['bad']],
@@ -60,7 +71,79 @@ class AdminListInputValidationTest extends TestCase
             'activity invalid date' => ['activity-logs', 'system.activity-log.view', 'created_at', ['not-a-date', '2026-10-02']],
             'login keyed date range' => ['login-logs', 'system.login-log.view', 'created_at', ['from' => '2026-10-01', 'to' => '2026-10-02']],
             'nested page size' => ['dictionary-items', 'system.dictionary.view', 'page_size', ['bad']],
+            'user page as array' => ['users', 'system.user.view', 'page', [1]],
+            'user page size out of bounds' => ['users', 'system.user.view', 'page_size', 101],
+            'user fixed ordering' => ['users', 'system.user.view', 'sorts', 'id'],
+            'member old page size' => ['members', 'system.member.view', 'per_page', 10],
+            'member old search' => ['members', 'system.member.view', 'search', 'Ada'],
+            'member fixed ordering' => ['members', 'system.member.view', 'sorts', 'name'],
+            'file old page size' => ['files', 'system.file.view', 'per_page', 10],
+            'file old search' => ['files', 'system.file.view', 'search', 'cover'],
+            'file old type' => ['files', 'system.file.view', 'type', 'image'],
+            'file scalar types' => ['files', 'system.file.view', 'types', 'image'],
+            'file duplicate types' => ['files', 'system.file.view', 'types', ['image', 'image']],
+            'file keyed types' => ['files', 'system.file.view', 'types', [1 => 'image']],
+            'file missing type' => ['files', 'system.file.view', 'types', ['']],
+            'file invalid type' => ['files', 'system.file.view', 'types', ['archive']],
+            'file fixed ordering' => ['files', 'system.file.view', 'sorts', 'id'],
+            'dictionary item unknown sort' => ['dictionary-items', 'system.dictionary.view', 'sorts', 'type_code'],
+            'configuration unknown sort' => ['system-configs', 'system.config.view', 'sorts', 'key,-code'],
+            'login unknown sort' => ['login-logs', 'system.login-log.view', 'sorts', '-account'],
+            'activity unknown sort' => ['activity-logs', 'system.activity-log.view', 'sorts', 'event'],
+            'activity oversized page' => ['activity-logs', 'system.activity-log.view', 'page_size', 101],
+            'activity reversed dates' => ['activity-logs', 'system.activity-log.view', 'created_at', ['2026-10-02', '2026-10-01']],
+            'activity timestamp' => ['activity-logs', 'system.activity-log.view', 'created_at', ['2026-10-01 12:00:00', '2026-10-02']],
+            'login reversed dates' => ['login-logs', 'system.login-log.view', 'created_at', ['2026-10-02', '2026-10-01']],
+            'login relative date' => ['login-logs', 'system.login-log.view', 'created_at', ['yesterday', 'today']],
+            'login malformed date' => ['login-logs', 'system.login-log.view', 'created_at', ["2026-\0-01", '2026-10-02']],
+            'login missing end date' => ['login-logs', 'system.login-log.view', 'created_at', ['2026-10-02']],
         ];
+    }
+
+    public function test_unknown_query_keys_preserve_the_field_error_object(): void
+    {
+        $token = $this->managerTokenFor(['system.user.view']);
+        foreach (['0', '%FF'] as $key) {
+            $response = $this->getJson(ApiRouting::adminPath("/users?{$key}=x"), [
+                'Authorization' => 'Bearer '.$token,
+            ])->assertUnprocessable()->assertJsonValidationErrors('query');
+            $this->assertIsObject(json_decode($response->getContent())->errors);
+        }
+    }
+
+    public function test_dictionary_type_pagination_follows_keyword_and_multi_column_sorting(): void
+    {
+        $token = $this->managerTokenFor(['system.dictionary.view']);
+        DictionaryType::factory()->count(4)->sequence(
+            ['name' => 'Match B', 'sort' => 1],
+            ['name' => 'Match A', 'sort' => 1],
+            ['name' => 'Match C', 'sort' => 2],
+            ['name' => 'Other', 'sort' => 3],
+        )->create(['description' => null]);
+
+        $this->getJson(ApiRouting::adminPath('/dictionary-types?keyword=Match&sorts=-sort,name&page_size=1&page=2'), [
+            'Authorization' => 'Bearer '.$token,
+        ])
+            ->assertOk()
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('meta.page', 2)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Match A');
+    }
+
+    public function test_activity_date_range_includes_both_utc_day_boundaries(): void
+    {
+        $token = $this->managerTokenFor(['system.activity-log.view']);
+        foreach (['2026-09-30 23:59:59', '2026-10-01 00:00:00', '2026-10-01 23:59:59', '2026-10-02 00:00:00'] as $time) {
+            activity('boundary')->createdAt(Carbon::parse($time, 'UTC'))->log($time);
+        }
+
+        $this->getJson(ApiRouting::adminPath('/activity-logs?log_name=boundary&created_at[]=2026-10-01&created_at[]=2026-10-01&sorts=created_at&page_size=100'), ['Authorization' => 'Bearer '.$token])
+            ->assertOk()
+            ->assertJsonPath('meta.page_size', 100)
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.description', '2026-10-01 00:00:00')
+            ->assertJsonPath('data.1.description', '2026-10-01 23:59:59');
     }
 
     public function test_nullable_filters_accept_empty_values_and_valid_scalar_boundaries(): void

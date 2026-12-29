@@ -36,7 +36,7 @@ class FileDirectoryConcurrencyTest extends TestCase
             $file = File::factory()->create();
             $upload = UploadedFile::fake()->image('cover.png');
             $write = $operation === 'move'
-                ? ['method' => 'PUT', 'path' => '/admin/files/'.$file->id, 'payload' => ['directory_id' => $directory->id], 'token' => $token]
+                ? ['method' => 'PATCH', 'path' => '/admin/files/'.$file->id, 'payload' => ['directory_id' => $directory->id], 'token' => $token]
                 : ['method' => 'POST', 'path' => '/admin/files', 'payload' => ['directory_id' => $directory->id, 'allowed_types' => ['image']], 'upload' => $upload->getPathname(), 'token' => $token];
             [$deleted, $written] = $this->raceRequests($directory, [
                 ['method' => 'DELETE', 'path' => '/admin/file-directories/'.$directory->id, 'payload' => [], 'token' => $token],
@@ -48,7 +48,8 @@ class FileDirectoryConcurrencyTest extends TestCase
                 $this->assertModelExists($directory);
                 $this->assertSame(1, File::query()->where('directory_id', $directory->id)->count());
             } else {
-                $this->assertContains($written['status'], [404, 422]);
+                $this->assertSame(422, $written['status']);
+                $this->assertArrayHasKey('directory_id', $written['body']['errors']);
                 $this->assertSame(200, $deleted['status']);
                 $this->assertModelMissing($directory);
                 $this->assertSame(0, File::query()->where('directory_id', $directory->id)->count());
@@ -61,20 +62,27 @@ class FileDirectoryConcurrencyTest extends TestCase
         return [['upload'], ['move']];
     }
 
-    public function test_url_operations_reject_collation_equivalent_but_nonidentical_paths(): void
+    public function test_only_file_ids_can_move_and_delete_files_even_with_case_insensitive_path_comparison(): void
     {
         $token = $this->managerTokenFor(['system.file.update', 'system.file.delete']);
         $headers = ['Authorization' => 'Bearer '.$token];
+        $directory = FileDirectory::factory()->create();
         $file = File::factory()->create(['path' => 'files/CaseSensitive.png']);
         Storage::disk('public')->put($file->path, 'bytes');
         $differentCase = Storage::disk('public')->url('files/casesensitive.png');
         $this->assertTrue(File::query()->where('path', 'files/casesensitive.png')->exists());
 
-        $this->putJson(ApiRouting::path('/admin/files/by-url'), ['url' => $differentCase, 'directory_id' => null], $headers)->assertNotFound();
+        $this->putJson(ApiRouting::path('/admin/files/by-url'), ['url' => $differentCase, 'directory_id' => $directory->id], $headers)->assertNotFound();
         $this->deleteJson(ApiRouting::path('/admin/files/by-url'), ['url' => $differentCase], $headers)->assertNotFound();
-        $this->assertModelExists($file);
+        $this->assertNull($file->refresh()->directory_id);
         Storage::disk('public')->assertExists($file->path);
-        $this->deleteJson(ApiRouting::path('/admin/files/by-url'), ['url' => Storage::disk('public')->url($file->path)], $headers)->assertOk();
+
+        $endpoint = ApiRouting::path('/admin/files/'.$file->id);
+        $this->patchJson($endpoint, ['directory_id' => $directory->id], $headers)->assertOk();
+        $this->assertSame($directory->id, $file->refresh()->directory_id);
+        $this->assertSame('files/CaseSensitive.png', $file->path);
+        $this->deleteJson($endpoint, [], $headers)->assertOk();
         $this->assertModelMissing($file);
+        Storage::disk('public')->assertMissing($file->path);
     }
 }

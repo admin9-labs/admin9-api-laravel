@@ -5,10 +5,11 @@ namespace App\Http\Requests\Admin;
 use App\Models\FileDirectory;
 use App\Support\FileUploadPolicy;
 use Illuminate\Validation\Rule;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class ListFileRequest extends EfficientFormRequest
+class ListFileRequest extends ListPaginatedRequest
 {
+    protected const BOOLEAN_FIELDS = ['ungrouped'];
+
     /**
      * Get the validation rules that apply to the request.
      *
@@ -16,23 +17,15 @@ class ListFileRequest extends EfficientFormRequest
      */
     public function rules(): array
     {
+        $types = app(FileUploadPolicy::class)->types();
+
         return [
-            'page' => ['sometimes', 'integer', 'min:1'],
-            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
-            'search' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'type' => ['sometimes', 'nullable', 'prohibits:types', Rule::in(app(FileUploadPolicy::class)->types())],
-            'types' => ['sometimes', 'array', 'max:5', 'prohibits:type'],
-            'types.*' => ['required', Rule::in(app(FileUploadPolicy::class)->types())],
+            ...parent::rules(),
+            'keyword' => ['nullable', 'string', 'max:255'],
+            'types' => ['sometimes', 'array', 'list', 'min:1', 'max:'.count($types)],
+            'types.*' => ['required', 'string', 'distinct', Rule::in($types)],
             'ungrouped' => ['sometimes', 'boolean', 'prohibits:directory_id'],
             'directory_id' => ['sometimes', 'integer', Rule::exists(FileDirectory::class, 'id')],
         ];
-    }
-
-    protected function prepareForValidation(): void
-    {
-        $value = $this->query('ungrouped');
-        if ($value === 'true' || $value === 'false') {
-            $this->merge(['ungrouped' => $value === 'true']);
-        }
     }
 }

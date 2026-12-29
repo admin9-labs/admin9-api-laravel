@@ -40,25 +40,4 @@ class StoreMemberRequest extends EfficientFormRequest
             'is_active' => ['sometimes', 'boolean'],
         ];
     }
-
-    protected function prepareForValidation(): void
-    {
-        $this->merge($this->normalizedIdentityFields());
-    }
-
-    /**
-     * @return array<string, string|null>
-     */
-    private function normalizedIdentityFields(): array
-    {
-        return collect(['email', 'mobile'])
-            ->filter(fn (string $field): bool => $this->exists($field))
-            ->mapWithKeys(function (string $field): array {
-                $value = $this->input($field);
-                $value = is_string($value) ? trim($value) : $value;
-
-                return [$field => $value === '' ? null : $value];
-            })
-            ->all();
-    }
 }

@@ -18,9 +18,4 @@ trait HasModelDefaults
     {
         return $date->format('Y-m-d H:i:s');
     }
-
-    public function getPerPage(): int
-    {
-        return min(max((int) request()?->input('page_size', 15), 1), 100);
-    }
 }

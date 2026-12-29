@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Illuminate\Filesystem\Filesystem;
+use Mitoop\LaravelQueryLogger\ExcludedTables;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
@@ -90,6 +91,47 @@ class CachedRuntimeTest extends TestCase
         } finally {
             parent::tearDown();
         }
+    }
+
+    public function test_an_old_cache_without_the_query_exclusion_list_can_boot_clear_and_rebuild(): void
+    {
+        $this->runtimeEnvironment['ENABLE_QUERY_LOG'] = 'true';
+        $this->runtimeEnvironment['ACTIVITY_LOGGER_TABLE_NAME'] = 'custom_audit';
+        $this->artisanProcess(['config:cache']);
+        $path = $this->runtimeEnvironment['APP_CONFIG_CACHE'];
+        $old = require $path;
+        unset($old['logging']['query']['excluded_tables']);
+        file_put_contents($path, '<?php return '.var_export($old, true).';');
+
+        $this->artisanProcess(['about']);
+        $this->artisanProcess(['config:clear']);
+        $this->assertFileDoesNotExist($path);
+        $this->artisanProcess(['config:cache']);
+        $rebuilt = require $path;
+        foreach (['menus', 'users', 'members', 'custom_audit'] as $table) {
+            $this->assertContains($table, $rebuilt['logging']['query']['excluded_tables']);
+        }
+    }
+
+    public function test_sql_debug_exclusions_cover_both_configured_and_default_sensitive_tables(): void
+    {
+        $tables = [
+            'ACTIVITY_LOGGER_TABLE_NAME' => 'qa_activity',
+            'DB_CACHE_TABLE' => 'qa_entries',
+            'DB_CACHE_LOCK_TABLE' => 'qa_locks',
+            'SESSION_TABLE' => 'qa_sessions',
+            'AUTH_PASSWORD_RESET_TOKEN_TABLE' => 'qa_resets',
+            'DB_QUEUE_TABLE' => 'qa_pending',
+        ];
+        $this->runtimeEnvironment = [...$this->runtimeEnvironment, ...$tables, 'ENABLE_QUERY_LOG' => 'true'];
+        $this->artisanProcess(['config:cache']);
+        $configuration = require $this->runtimeEnvironment['APP_CONFIG_CACHE'];
+        $excluded = $configuration['logging']['query']['excluded_tables'];
+
+        foreach ([...array_values($tables), 'menus', 'cache', 'cache_locks', 'sessions', 'activity_log', 'password_reset_tokens', 'jobs', 'job_batches', 'failed_jobs'] as $table) {
+            $this->assertTrue(ExcludedTables::matches("select * from {$table} where id = ?", $excluded), $table);
+        }
+        $this->assertFalse(ExcludedTables::matches('select * from dictionary_items', $excluded));
     }
 
     /** @param array<string, string> $routing */

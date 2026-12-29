@@ -5,10 +5,13 @@ namespace Tests\Feature;
 use App\Models\LoginLog;
 use App\Models\User;
 use App\Support\ApiRouting;
+use Closure;
 use Dotenv\Dotenv;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
@@ -25,15 +28,104 @@ class AdminAuthTest extends TestCase
         $composer = json_decode((string) file_get_contents(getcwd().'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
         $setup = $composer['scripts']['setup'];
 
-        $jwtSecretIndex = array_search('@php artisan jwt:secret --always-no', $setup, true);
-        $keyGenerateIndex = array_search('@php artisan key:generate', $setup, true);
+        $jwtSecretIndex = array_search('@php artisan setup:key --jwt --no-interaction', $setup, true);
+        $keyGenerateIndex = array_search('@php artisan setup:key --no-interaction', $setup, true);
         $migrateIndex = array_search('@php artisan migrate --force', $setup, true);
 
         $this->assertIsInt($jwtSecretIndex);
         $this->assertIsInt($keyGenerateIndex);
+        $this->assertNotContains('@php artisan key:generate', $setup);
         $this->assertIsInt($migrateIndex);
         $this->assertGreaterThan($keyGenerateIndex, $jwtSecretIndex);
         $this->assertLessThan($migrateIndex, $jwtSecretIndex);
+    }
+
+    #[DataProvider('applicationKeyEnvironments')]
+    public function test_setup_generates_only_missing_application_keys(string $contents, ?string $configuredKey): void
+    {
+        $this->withSetupEnvironment($contents, $configuredKey, function (string $path) use ($contents): void {
+            $this->artisan('setup:key')->assertSuccessful();
+            $initialized = File::get($path);
+            $key = Dotenv::parse($initialized)['APP_KEY'];
+            $this->assertStringStartsWith('base64:', $key);
+            $this->assertTrue(Encrypter::supported(base64_decode(substr($key, 7), true), config('app.cipher')));
+            $this->assertStringContainsString('APP_NAME=Admin9', $initialized);
+
+            $this->artisan('setup:key')->assertSuccessful();
+            $this->assertSame($initialized, File::get($path));
+
+            config(['app.key' => $key]);
+            File::put($path, $contents);
+            $this->artisan('setup:key')->assertSuccessful();
+            $this->assertSame($contents, File::get($path));
+        });
+    }
+
+    public static function applicationKeyEnvironments(): array
+    {
+        return [
+            'missing' => ["APP_NAME=Admin9\n", null],
+            'empty' => ["APP_NAME=Admin9\nAPP_KEY=\n", ''],
+            'quoted empty' => ["APP_NAME=Admin9\nAPP_KEY=\"\"\n", ''],
+            'inline comment' => ["APP_NAME=Admin9\r\nAPP_KEY= # local only\r\n", ''],
+            'null' => ["APP_NAME=Admin9\nAPP_KEY=null\n", null],
+            'parenthesized null' => ["APP_NAME=Admin9\nAPP_KEY=(null)\n", null],
+            'empty keyword' => ["APP_NAME=Admin9\nAPP_KEY=empty\n", ''],
+            'parenthesized empty' => ["APP_NAME=Admin9\nAPP_KEY=(empty)\n", ''],
+        ];
+    }
+
+    #[DataProvider('ambiguousApplicationKeyEnvironments')]
+    public function test_setup_refuses_ineffective_app_key_replacements_without_changing_the_file(string $contents): void
+    {
+        $this->withSetupEnvironment($contents, '', function (string $path) use ($contents): void {
+            $this->artisan('setup:key')->assertFailed();
+            $this->assertSame($contents, File::get($path));
+        });
+    }
+
+    public static function ambiguousApplicationKeyEnvironments(): array
+    {
+        return [
+            'duplicate empty keys' => ["APP_KEY=\nAPP_KEY=\n"],
+            'shadowed existing key' => ["APP_KEY=existing\nAPP_KEY=\n"],
+            'assignment inside multiline value' => ["NOTES=\"one\nAPP_KEY=\ntwo\"\nAPP_KEY=\n"],
+        ];
+    }
+
+    #[DataProvider('failedApplicationKeyWrites')]
+    public function test_setup_reports_a_failed_application_key_write(int|false $bytesWritten): void
+    {
+        $this->withSetupEnvironment("APP_KEY=\n", '', function (string $path) use ($bytesWritten): void {
+            File::partialMock()->shouldReceive('put')->once()->andReturn($bytesWritten);
+
+            $this->artisan('setup:key')->assertFailed();
+            $this->assertSame("APP_KEY=\n", File::get($path));
+        });
+    }
+
+    public static function failedApplicationKeyWrites(): array
+    {
+        return ['failed' => [false], 'partial' => [1]];
+    }
+
+    private function withSetupEnvironment(string $contents, ?string $configuredKey, Closure $test): void
+    {
+        $directory = sys_get_temp_dir().'/admin9-key-setup-'.Str::random(12);
+        $path = $directory.'/.env';
+        $originalDirectory = $this->app->environmentPath();
+        $originalFile = $this->app->environmentFile();
+        File::ensureDirectoryExists($directory);
+
+        try {
+            File::put($path, $contents);
+            $this->app->useEnvironmentPath($directory)->loadEnvironmentFrom('.env');
+            config(['app.key' => $configuredKey]);
+            $test($path);
+        } finally {
+            $this->app->useEnvironmentPath($originalDirectory)->loadEnvironmentFrom($originalFile);
+            File::deleteDirectory($directory);
+        }
     }
 
     public function test_jwt_secret_command_generates_and_preserves_the_setup_secret(): void
@@ -53,8 +145,9 @@ class AdminAuthTest extends TestCase
 
             $this->app->useEnvironmentPath($temporaryEnvironmentPath);
             $this->app->loadEnvironmentFrom('.env');
+            config(['jwt.secret' => null]);
 
-            $this->artisan('jwt:secret', ['--always-no' => true])->assertSuccessful();
+            $this->artisan('setup:key', ['--jwt' => true])->assertSuccessful();
 
             $generatedEnvironment = Dotenv::parse(File::get($temporaryEnvironmentFile));
             $generatedSecret = $generatedEnvironment['JWT_SECRET'] ?? null;
@@ -64,7 +157,7 @@ class AdminAuthTest extends TestCase
 
             $generatedSecretHash = hash('sha256', $generatedSecret);
 
-            $this->artisan('jwt:secret', ['--always-no' => true])->assertSuccessful();
+            $this->artisan('setup:key', ['--jwt' => true])->assertSuccessful();
 
             $preservedEnvironment = Dotenv::parse(File::get($temporaryEnvironmentFile));
             $preservedSecret = $preservedEnvironment['JWT_SECRET'] ?? null;
@@ -79,6 +172,49 @@ class AdminAuthTest extends TestCase
         }
 
         $this->assertDirectoryDoesNotExist($temporaryEnvironmentPath);
+    }
+
+    #[DataProvider('missingJwtSecrets')]
+    public function test_setup_initializes_an_empty_or_commented_jwt_secret_without_rotating_existing_secrets(string $contents): void
+    {
+        $this->withSetupEnvironment($contents, null, function (string $path) use ($contents): void {
+            config(['jwt.secret' => 'external-secret']);
+            $this->artisan('setup:key', ['--jwt' => true])->assertSuccessful();
+            $this->assertSame($contents, File::get($path));
+
+            config(['jwt.secret' => null]);
+            $this->artisan('setup:key', ['--jwt' => true])->assertSuccessful();
+            $initialized = File::get($path);
+            $variables = Dotenv::parse($initialized);
+            $this->assertSame(64, Str::length($variables['JWT_SECRET']));
+            $this->assertSame('HS512', $variables['JWT_ALGO']);
+            $this->assertArrayNotHasKey('APP_KEY', $variables);
+
+            $this->artisan('setup:key', ['--jwt' => true])->assertSuccessful();
+            $this->assertSame($initialized, File::get($path));
+        });
+    }
+
+    public static function missingJwtSecrets(): array
+    {
+        return [
+            'missing' => ["JWT_ALGO=HS512\n"],
+            'empty' => ["JWT_ALGO=HS512\nJWT_SECRET=\n"],
+            'quoted empty' => ["JWT_ALGO=HS512\nJWT_SECRET=\"\"\n"],
+            'quoted spaces' => ["JWT_ALGO=HS512\nJWT_SECRET=\"   \"\n"],
+            'inline comment' => ["JWT_ALGO=HS512\r\nJWT_SECRET= # local only\r\n"],
+            'commented assignment' => ["JWT_ALGO=HS512\n# JWT_SECRET=placeholder\n"],
+        ];
+    }
+
+    public function test_setup_refuses_to_overwrite_a_shadowed_jwt_secret(): void
+    {
+        $contents = "JWT_SECRET=existing\nJWT_SECRET=\n";
+        $this->withSetupEnvironment($contents, null, function (string $path) use ($contents): void {
+            config(['jwt.secret' => null]);
+            $this->artisan('setup:key', ['--jwt' => true])->expectsOutputToContain('JWT_SECRET')->assertFailed();
+            $this->assertSame($contents, File::get($path));
+        });
     }
 
     public function test_admin_can_login_view_refresh_and_logout(): void

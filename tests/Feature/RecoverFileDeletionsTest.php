@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Mockery;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
@@ -53,6 +54,79 @@ class RecoverFileDeletionsTest extends TestCase
         $this->assertSame($actor->id, $audit->causer_id);
         $this->assertSame($actor->id, $audit->properties['deletion_requested_by']);
         $this->assertTrue($audit->properties['recovered']);
+    }
+
+    #[TestWith([false], 'delete returns false')]
+    #[TestWith([true], 'delete throws')]
+    public function test_uncertain_physical_deletion_returns_503_and_recovers_once_without_a_broken_url(bool $throws): void
+    {
+        $this->freezeTime();
+        $disk = Storage::fake('public');
+        $file = File::factory()->create();
+        $disk->put($file->path, 'bytes');
+        $actor = User::factory()->create();
+        $actor->givePermissionTo($this->createAdminPermission('system.file.delete'), $this->createAdminPermission('system.file.view'));
+        $headers = ['Authorization' => 'Bearer '.$this->adminTokenFor($actor)];
+        $originalFactory = app(FilesystemFactory::class);
+        $filesystem = Mockery::mock(Filesystem::class);
+        $filesystem->shouldReceive('exists')->once()->with($file->path)->andReturn(true);
+        $filesystem->shouldReceive('exists')->with($file->path)->andThrow(new RuntimeException('Inspection failed.'));
+        $filesystem->shouldReceive('delete')->once()->with($file->path)->andReturnUsing(
+            static function () use ($disk, $file, $throws): bool {
+                $disk->delete($file->path);
+                if ($throws) {
+                    throw new RuntimeException('Lost deletion acknowledgement.');
+                }
+
+                return false;
+            },
+        );
+        $factory = Mockery::mock(FilesystemFactory::class);
+        $factory->shouldReceive('disk')->with($file->disk)->andReturn($filesystem);
+        $this->app->instance(FilesystemFactory::class, $factory);
+
+        $this->deleteJson(ApiRouting::adminPath('/files/'.$file->id), [], $headers)
+            ->assertServiceUnavailable()->assertJsonPath('error_code', 'file_delete_failed');
+        $disk->assertMissing($file->path);
+        $this->assertNotNull($file->refresh()->deletion_token);
+        $this->assertSame($actor->id, $file->deletion_requested_by);
+        $this->assertNotNull($file->deletion_requested_at);
+        $this->assertSame(0, Activity::query()->where('event', 'file_deleted')->count());
+        $this->getJson(ApiRouting::adminPath('/files'), $headers)->assertOk()->assertJsonCount(0, 'data');
+
+        $this->travel(File::DELETION_CLAIM_TTL_MINUTES)->minutes();
+        $this->getJson(ApiRouting::adminPath('/files'), $headers)->assertOk()
+            ->assertJsonPath('data.0.id', $file->id)->assertJsonPath('data.0.url', null);
+        $this->app->instance(FilesystemFactory::class, $originalFactory);
+        $this->artisan('files:recover-deletions')->assertSuccessful();
+        $this->artisan('files:recover-deletions')->assertSuccessful();
+        $this->assertModelMissing($file);
+        $audit = Activity::query()->where('event', 'file_deleted')->sole();
+        $this->assertSame($actor->id, $audit->properties['deletion_requested_by']);
+        $this->assertTrue($audit->properties['recovered']);
+    }
+
+    public function test_manual_retry_with_unavailable_storage_returns_503_and_keeps_the_file_recoverable(): void
+    {
+        $this->freezeTime();
+        $headers = ['Authorization' => 'Bearer '.$this->managerTokenFor(['system.file.delete'])];
+        $file = File::factory()->create([
+            'deletion_token' => (string) Str::uuid(), 'deletion_started_at' => now()->subMinutes(6),
+            'deletion_requested_by' => User::factory()->create()->id, 'deletion_requested_at' => now()->subMinutes(6),
+        ]);
+        $filesystem = Mockery::mock(Filesystem::class);
+        $filesystem->shouldReceive('exists')->once()->with($file->path)->andThrow(new RuntimeException('Storage unavailable.'));
+        $factory = Mockery::mock(FilesystemFactory::class);
+        $factory->shouldReceive('disk')->with($file->disk)->andReturn($filesystem);
+        $this->app->instance(FilesystemFactory::class, $factory);
+
+        $this->deleteJson(ApiRouting::adminPath('/files/'.$file->id), [], $headers)
+            ->assertServiceUnavailable()->assertJsonPath('error_code', 'file_delete_failed');
+
+        $this->travel(File::DELETION_CLAIM_TTL_MINUTES)->minutes();
+        $this->assertTrue(File::query()->pendingDeletionRecovery()->whereKey($file->id)->exists());
+        $this->assertNotNull($file->refresh()->deletion_requested_by);
+        $this->assertSame(0, Activity::query()->where('event', 'file_deleted')->count());
     }
 
     public function test_expired_requests_remove_remaining_bytes_and_repeated_recovery_is_idempotent(): void

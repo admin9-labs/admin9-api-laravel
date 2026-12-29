@@ -32,11 +32,11 @@ class MoveFile
             }
 
             $lockedFile = File::query()->lockForUpdate()->findOrFail($file->getKey());
-            if ($lockedFile->status !== File::STATUS_READY || $lockedFile->deletion_token !== null) {
-                throw ValidationException::withMessages([
-                    'file' => ['Only ready files without a pending deletion can be moved.'],
-                ]);
-            }
+            abort_if(
+                $lockedFile->status !== File::STATUS_READY || $lockedFile->deletion_token !== null,
+                409,
+                'Only ready files without a pending deletion can be moved.',
+            );
 
             $previousDirectoryId = $lockedFile->directory_id;
             if ($previousDirectoryId === $directoryId) {

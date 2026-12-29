@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Member;
 use App\Models\User;
+use App\Support\Auth\MemberSessionManager;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -48,7 +49,9 @@ class JwtRefreshConcurrencyTest extends TestCase
             $this->assertSame(0, Artisan::call('migrate', ['--force' => true, '--no-interaction' => true]));
 
             $account = $guard === 'admin' ? User::factory()->create() : Member::factory()->create();
-            $token = Auth::guard($guard)->login($account);
+            $token = $account instanceof Member
+                ? app(MemberSessionManager::class)->login($account, ['password' => 'password'])['token']
+                : Auth::guard('admin')->login($account);
             $first = $processes[] = $this->startWorker($directory, $database, $store, $guard, $token, 'first');
             $this->waitForFile($directory.'/first-paused', $first);
             $second = $processes[] = $this->startWorker($directory, $database, $store, $guard, $token, 'second');

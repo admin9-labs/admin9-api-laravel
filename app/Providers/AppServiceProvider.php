@@ -17,6 +17,7 @@ use Dedoc\Scramble\Support\Generator\Operation;
 use Dedoc\Scramble\Support\Generator\SecurityRequirement;
 use Dedoc\Scramble\Support\RouteInfo;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Auth\Access\Authorizable;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route as LaravelRoute;
 use Illuminate\Support\Facades\Auth;
@@ -34,6 +35,21 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(ResponderConfig::class, ApiResponderConfig::class);
+
+        config(['logging.query.excluded_tables' => array_values(array_unique([
+            ...(config('logging.query.excluded_tables') ?? []),
+            'users', 'members', 'menus', 'member_auth_sessions', 'member_token_refreshes',
+            'login_logs', 'activity_log', 'system_configs', 'password_reset_tokens',
+            'sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs',
+            config('activitylog.table_name'),
+            config('cache.stores.database.table'),
+            config('cache.stores.database.lock_table'),
+            config('session.table'),
+            config('auth.passwords.users.table'),
+            config('queue.connections.database.table'),
+            config('queue.batching.table'),
+            config('queue.failed.table'),
+        ]))]);
     }
 
     /**
@@ -109,7 +125,6 @@ class AppServiceProvider extends ServiceProvider
                         static function (OpenApi $document) use ($admin, $openApiContract, $apiErrorOpenApiContract, $documentRouting, $documentPruner): void {
                             $openApiContract->transformDocument($document, $admin);
                             $apiErrorOpenApiContract->transformDocument($document);
-                            $openApiContract->addPatchAliases($document);
                             $documentRouting->describeSharedSettings($document);
                             $documentPruner->prune($document);
                         },
@@ -117,7 +132,11 @@ class AppServiceProvider extends ServiceProvider
             }
         }
 
-        Gate::before(function (User $user, string $ability): ?bool {
+        Gate::before(function (Authorizable $user, string $ability): ?bool {
+            if (! $user instanceof User) {
+                return null;
+            }
+
             $permission = Permission::query()
                 ->where('name', $ability)
                 ->where('guard_name', 'admin')

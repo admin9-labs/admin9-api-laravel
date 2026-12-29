@@ -20,6 +20,7 @@ class StoreFileDirectoryRequest extends EfficientFormRequest
             'name' => [
                 'required',
                 'string',
+                'min:1',
                 'max:64',
                 Rule::unique(FileDirectory::class)->where(
                     fn ($query) => $parentId === null

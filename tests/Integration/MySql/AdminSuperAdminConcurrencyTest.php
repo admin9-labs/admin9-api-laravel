@@ -2,16 +2,17 @@
 
 namespace Tests\Integration\MySql;
 
-use App\Http\Requests\Admin\UpdateMenuRequest;
 use App\Models\Menu;
 use App\Models\Permission;
 use App\Models\User;
+use App\Support\Admin\MenuHierarchyValidator;
 use App\Support\Admin\ReservedAdminRole;
 use App\Support\ApiRouting;
 use Database\Seeders\AdminAuditLogMenuSeeder;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use PHPOpenSourceSaver\JWTAuth\JWTGuard;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
@@ -67,13 +68,70 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 ],
             );
 
-            $this->assertSerializedOutcome($results, 'last active super-admin cannot be disabled');
+            $this->assertSerializedOutcome($results, 409, 'last active super-admin cannot be disabled');
             $this->assertCount(1, $this->activeSuperAdminIds());
             $this->assertSame(1, User::query()
                 ->whereKey([$firstSuperAdmin->id, $secondSuperAdmin->id])
                 ->where('is_active', true)
                 ->count());
         }
+    }
+
+    public function test_revoking_super_admin_while_reserved_account_writes_wait_returns_422_without_mutation_or_audit(): void
+    {
+        foreach (range(1, $this->rounds()) as $round) {
+            $this->resetDatabase();
+            $this->createPermission('system.user.update');
+            $this->createPermission('system.user.delete');
+            $this->createPermission('system.user.reset-password');
+            $actor = $this->createSuperAdmin('revoked-admin@example.com');
+            $target = $this->createSuperAdmin('protected-admin@example.com');
+            $this->createSuperAdmin('remaining-admin@example.com');
+            $token = $this->tokenFor($actor);
+            $url = ApiRouting::adminPath("/users/{$target->id}");
+            $auditCount = DB::table('activity_log')->count();
+
+            $results = $this->raceRequests(
+                scenario: "revoke-super-admin-round-{$round}",
+                targetIds: [$actor->id, $target->id],
+                requests: [
+                    $this->request('PATCH', $url, $token, ['email' => 'denied@example.com']),
+                    $this->request('DELETE', $url, $token),
+                    $this->request('PUT', $url.'/password', $token, [
+                        'password' => 'denied-change',
+                        'password_confirmation' => 'denied-change',
+                    ]),
+                ],
+                revokeSuperAdmin: $actor,
+            );
+
+            foreach ($results as $result) {
+                $this->assertSame(422, $result['status']);
+                $this->assertSame('Only super-admin users may manage accounts with reserved admin roles.', $result['body']['errors']['user'][0] ?? null);
+            }
+            $this->assertFalse($actor->fresh()->hasRole('super-admin'));
+            $this->assertTrue($target->refresh()->hasRole('super-admin'));
+            $this->assertSame('protected-admin@example.com', $target->email);
+            $this->assertSame(1, $target->auth_version);
+            $this->assertTrue(Hash::check('password', $target->password));
+            $this->assertDatabaseCount('activity_log', $auditCount);
+        }
+    }
+
+    public function test_collation_equivalent_role_does_not_authorize_reserved_account_writes(): void
+    {
+        $this->resetDatabase();
+        $actor = User::factory()->create();
+        $actor->assignRole(Role::findOrCreate('Super-Admin', 'admin'));
+        $actor->givePermissionTo($this->createPermission('system.user.delete'));
+        $target = User::factory()->create();
+        $target->assignRole(Role::findOrCreate('system-admin', 'admin'));
+
+        $this->deleteJson(ApiRouting::adminPath("/users/{$target->id}"), [], ['Authorization' => 'Bearer '.$this->tokenFor($actor)])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('user');
+
+        $this->assertModelExists($target);
     }
 
     public function test_case_insensitive_reserved_role_names_cannot_elevate_an_ordinary_admin(): void
@@ -88,11 +146,18 @@ class AdminSuperAdminConcurrencyTest extends TestCase
         $token = $this->tokenFor($manager);
 
         foreach (['SUPER-ADMIN', 'SYSTEM-ADMIN', 'súper-admin'] as $roleName) {
+            $role = Role::query()->where('guard_name', 'admin')->where('name', $roleName)->firstOrFail();
             $this->putJson(ApiRouting::path("/admin/users/{$target->id}/roles"), [
-                'roles' => [$roleName],
+                'role_ids' => [$role->id],
             ], ['Authorization' => 'Bearer '.$token])
                 ->assertUnprocessable()
-                ->assertJsonValidationErrors('roles');
+                ->assertJsonValidationErrors('role_ids');
+
+            $this->putJson(ApiRouting::path("/admin/users/{$target->id}/roles"), [
+                'role_ids' => [$roleName],
+            ], ['Authorization' => 'Bearer '.$token])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('role_ids.0');
 
             $this->assertFalse($target->refresh()->roles()->exists());
         }
@@ -118,7 +183,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 ],
             );
 
-            $this->assertSerializedOutcome($results, 'last active super-admin cannot be deleted');
+            $this->assertSerializedOutcome($results, 409, 'last active super-admin cannot be deleted');
             $this->assertCount(1, $this->activeSuperAdminIds());
             $this->assertSame(1, User::query()
                 ->whereKey([$firstSuperAdmin->id, $secondSuperAdmin->id])
@@ -141,12 +206,12 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 scenario: "role-round-{$round}",
                 targetIds: [$firstSuperAdmin->id, $secondSuperAdmin->id],
                 requests: [
-                    $this->request('PUT', ApiRouting::path("/admin/users/{$secondSuperAdmin->id}/roles"), $firstToken, ['roles' => []]),
-                    $this->request('PUT', ApiRouting::path("/admin/users/{$firstSuperAdmin->id}/roles"), $secondToken, ['roles' => []]),
+                    $this->request('PUT', ApiRouting::path("/admin/users/{$secondSuperAdmin->id}/roles"), $firstToken, ['role_ids' => []]),
+                    $this->request('PUT', ApiRouting::path("/admin/users/{$firstSuperAdmin->id}/roles"), $secondToken, ['role_ids' => []]),
                 ],
             );
 
-            $this->assertSerializedOutcome($results, 'last active super-admin cannot lose the super-admin role');
+            $this->assertSerializedOutcome($results, 409, 'last active super-admin cannot lose the super-admin role');
             $this->assertCount(1, $this->activeSuperAdminIds());
             $this->assertSame(2, User::query()
                 ->whereKey([$firstSuperAdmin->id, $secondSuperAdmin->id])
@@ -175,7 +240,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 token: $token,
                 roleRequest: $this->request('POST', ApiRouting::path('/admin/roles'), $token, [
                     'name' => $roleName,
-                    'permissions' => [$permission->name],
+                    'permission_ids' => [$permission->id],
                 ]),
                 directUser: $directUser,
             );
@@ -213,11 +278,11 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 scenario: "role-sync-round-{$round}",
                 targetIds: [$manager->id],
                 requests: [
-                    $this->request('PUT', ApiRouting::path("/admin/roles/{$role->id}/permissions"), $token, [
-                        'permissions' => [$firstPermission->name],
+                    $this->request('PATCH', ApiRouting::path("/admin/roles/{$role->id}"), $token, [
+                        'permission_ids' => [$firstPermission->id],
                     ]),
-                    $this->request('PUT', ApiRouting::path("/admin/roles/{$role->id}/permissions"), $token, [
-                        'permissions' => [$secondPermission->name],
+                    $this->request('PATCH', ApiRouting::path("/admin/roles/{$role->id}"), $token, [
+                        'permission_ids' => [$secondPermission->id],
                     ]),
                 ],
                 role: $role,
@@ -230,29 +295,32 @@ class AdminSuperAdminConcurrencyTest extends TestCase
         }
     }
 
-    public function test_role_writes_resolve_permissions_using_database_name_comparison(): void
+    public function test_role_writes_use_ids_even_when_permission_names_match_under_database_collation(): void
     {
         $this->resetDatabase();
         $this->createPermission('system.role.create');
         $this->createPermission('system.role.update');
         $permission = $this->createPermission('dynamic.canonical.view');
+        $memberPermission = $this->createPermission('DYNAMIC.CANONICAL.VIEW', guardName: 'member');
         $manager = User::factory()->create();
         $manager->givePermissionTo(['system.role.create', 'system.role.update']);
         $headers = ['Authorization' => 'Bearer '.$this->tokenFor($manager)];
 
         $created = $this->postJson(ApiRouting::path('/admin/roles'), [
             'name' => 'canonical-permission-role',
-            'permissions' => ['DYNAMIC.CANONICAL.VIEW'],
-        ], $headers)->assertOk()->assertJsonPath('data.role.permissions.0.name', $permission->name);
-        $roleId = $created->json('data.role.id');
-
-        $this->putJson(ApiRouting::path("/admin/roles/{$roleId}/permissions"), [
-            'permissions' => ['DYNAMIC.CANONICAL.VIEW'],
-        ], $headers)->assertOk()->assertJsonPath('data.role.permissions.0.name', $permission->name);
+            'permission_ids' => [$permission->id],
+        ], $headers)->assertOk()->assertJsonPath('data.permissions.0.name', $permission->name);
+        $roleId = $created->json('data.id');
 
         $this->patchJson(ApiRouting::path("/admin/roles/{$roleId}"), [
-            'permissions' => ['DYNAMIC.CANONICAL.VIEW'],
-        ], $headers)->assertOk()->assertJsonPath('data.role.permissions.0.name', $permission->name);
+            'permission_ids' => [$memberPermission->id],
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permission_ids');
+
+        $this->patchJson(ApiRouting::path("/admin/roles/{$roleId}"), [
+            'permission_ids' => ['DYNAMIC.CANONICAL.VIEW'],
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('permission_ids.0');
+        $this->assertDatabaseHas('role_has_permissions', ['role_id' => $roleId, 'permission_id' => $permission->id]);
+        $this->assertDatabaseMissing('role_has_permissions', ['role_id' => $roleId, 'permission_id' => $memberPermission->id]);
     }
 
     public function test_permission_deletion_serializes_concurrent_role_update(): void
@@ -279,7 +347,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 token: $token,
                 roleRequest: $this->request('PATCH', ApiRouting::path("/admin/roles/{$role->id}"), $token, [
                     'name' => $updatedRoleName,
-                    'permissions' => [$permission->name],
+                    'permission_ids' => [$permission->id],
                 ]),
                 directUser: $directUser,
             );
@@ -332,10 +400,10 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 permission: $permission,
                 token: $token,
                 roleRequest: $this->request(
-                    'PUT',
-                    ApiRouting::path("/admin/roles/{$role->id}/permissions"),
+                    'PATCH',
+                    ApiRouting::path("/admin/roles/{$role->id}"),
                     $token,
-                    ['permissions' => [$permission->name]],
+                    ['permission_ids' => [$permission->id]],
                 ),
                 directUser: $directUser,
             );
@@ -379,11 +447,11 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 scenario: "menu-cycle-round-{$round}",
                 targetIds: [$page->id, $directory->id],
                 requests: [
-                    $this->request('PUT', ApiRouting::path("/admin/menus/{$page->id}"), $token, [
+                    $this->request('PATCH', ApiRouting::path("/admin/menus/{$page->id}"), $token, [
                         'type' => Menu::TYPE_PAGE,
                         'parent_id' => $directory->id,
                     ]),
-                    $this->request('PUT', ApiRouting::path("/admin/menus/{$directory->id}"), $token, [
+                    $this->request('PATCH', ApiRouting::path("/admin/menus/{$directory->id}"), $token, [
                         'type' => Menu::TYPE_BUTTON,
                         'parent_id' => $page->id,
                     ]),
@@ -392,12 +460,13 @@ class AdminSuperAdminConcurrencyTest extends TestCase
 
             $this->assertSerializedOutcome(
                 $results,
-                strtolower(UpdateMenuRequest::DESCENDANT_PARENT_MESSAGE),
+                422,
+                strtolower(MenuHierarchyValidator::DESCENDANT_PARENT_MESSAGE),
             );
             $rejection = collect($results)->firstWhere('status', 422);
             $this->assertIsArray($rejection);
             $this->assertContains(
-                UpdateMenuRequest::DESCENDANT_PARENT_MESSAGE,
+                MenuHierarchyValidator::DESCENDANT_PARENT_MESSAGE,
                 $rejection['body']['errors']['parent_id'] ?? [],
             );
 
@@ -442,17 +511,16 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 ],
             );
 
-            $statuses = array_column($results, 'status');
-            sort($statuses);
-            $this->assertSame([200, 422], $statuses, json_encode($results, JSON_THROW_ON_ERROR));
-
             $parentExists = Menu::query()->whereKey($parent->id)->exists();
             $child = Menu::query()->where('code', $childCode)->first();
 
             if ($parentExists) {
+                $this->assertSame([409, 200], array_column($results, 'status'), json_encode($results, JSON_THROW_ON_ERROR));
                 $this->assertInstanceOf(Menu::class, $child);
                 $this->assertSame($parent->id, $child->parent_id);
             } else {
+                $this->assertSame([200, 422], array_column($results, 'status'), json_encode($results, JSON_THROW_ON_ERROR));
+                $this->assertNotEmpty($results[1]['body']['errors']['parent_id']);
                 $this->assertNull($child);
             }
         }
@@ -480,16 +548,12 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 scenario: "menu-delete-reparent-round-{$round}",
                 targetIds: [$targetParent->id],
                 requests: [
-                    $this->request('PUT', ApiRouting::path("/admin/menus/{$page->id}"), $token, [
+                    $this->request('PATCH', ApiRouting::path("/admin/menus/{$page->id}"), $token, [
                         'parent_id' => $targetParent->id,
                     ]),
                     $this->request('DELETE', ApiRouting::path("/admin/menus/{$targetParent->id}"), $token),
                 ],
             );
-
-            $statuses = array_column($results, 'status');
-            sort($statuses);
-            $this->assertSame([200, 422], $statuses, json_encode($results, JSON_THROW_ON_ERROR));
 
             $page->refresh();
             $this->assertTrue(Menu::query()
@@ -498,8 +562,11 @@ class AdminSuperAdminConcurrencyTest extends TestCase
                 ->exists());
 
             if (Menu::query()->whereKey($targetParent->id)->exists()) {
+                $this->assertSame([200, 409], array_column($results, 'status'), json_encode($results, JSON_THROW_ON_ERROR));
                 $this->assertSame($targetParent->id, $page->parent_id);
             } else {
+                $this->assertSame([422, 200], array_column($results, 'status'), json_encode($results, JSON_THROW_ON_ERROR));
+                $this->assertNotEmpty($results[0]['body']['errors']['parent_id']);
                 $this->assertSame($originalParent->id, $page->parent_id);
             }
         }
@@ -661,6 +728,7 @@ class AdminSuperAdminConcurrencyTest extends TestCase
             $roleWriteResult['body']['message'] ?? null,
             $resultDiagnostics,
         );
+        $this->assertSame([$roleWriteResult['body']['message']], $roleWriteResult['body']['errors']['permission_ids'] ?? null, $resultDiagnostics);
         $this->assertSame(409, $directAssignmentResult['status'], $resultDiagnostics);
         $this->assertFalse($directAssignmentResult['body']['success'] ?? true, $resultDiagnostics);
         $this->assertSame('23000', $directAssignmentResult['body']['sql_state'] ?? null, $resultDiagnostics);
@@ -682,8 +750,13 @@ class AdminSuperAdminConcurrencyTest extends TestCase
      * @param  array<int, array{method: string, uri: string, token: string, payload: array<string, mixed>}>  $requests
      * @return array<int, array{status: int, body: array<string, mixed>, connection_id: int}>
      */
-    private function raceRequests(string $scenario, array $targetIds, array $requests, ?Role $role = null): array
-    {
+    private function raceRequests(
+        string $scenario,
+        array $targetIds,
+        array $requests,
+        ?Role $role = null,
+        ?User $revokeSuperAdmin = null,
+    ): array {
         $connection = DB::connection();
         $temporaryDirectory = $this->createTemporaryDirectory($scenario);
         $processes = [];
@@ -722,9 +795,10 @@ class AdminSuperAdminConcurrencyTest extends TestCase
             }
 
             $workerConnectionIds = $this->waitForReadyWorkers($processes);
-            $this->assertCount(3, array_unique([$parentConnectionId, ...$workerConnectionIds]));
+            $this->assertCount(count($requests) + 1, array_unique([$parentConnectionId, ...$workerConnectionIds]));
             $this->waitForLockWaits($connection, $workerConnectionIds, $processes);
 
+            $revokeSuperAdmin?->removeRole(ReservedAdminRole::SUPER_ADMIN);
             $connection->commit();
 
             return $this->waitForResults($processes);
@@ -963,10 +1037,9 @@ class AdminSuperAdminConcurrencyTest extends TestCase
             }
         } while ($this->pollUntil($deadline));
 
-        $processList = $connection->select(
-            'select id, command, time, state, info from information_schema.processlist where id in (?, ?)',
-            $workerConnectionIds,
-        );
+        $processList = $connection->table('information_schema.processlist')
+            ->whereIn('id', $workerConnectionIds)
+            ->get(['id', 'command', 'time', 'state', 'info']);
 
         $this->fail('Workers did not enter MySQL lock wait before timeout: '.json_encode([
             'processlist' => $processList,
@@ -983,16 +1056,12 @@ class AdminSuperAdminConcurrencyTest extends TestCase
      */
     private function lockWaitingConnectionIds(Connection $connection, array $workerConnectionIds): array
     {
-        $rows = $connection->select(
-            <<<'SQL'
-                select distinct requesting_thread.processlist_id as connection_id
-                from performance_schema.data_lock_waits as lock_wait
-                inner join performance_schema.threads as requesting_thread
-                    on requesting_thread.thread_id = lock_wait.requesting_thread_id
-                where requesting_thread.processlist_id in (?, ?)
-                SQL,
-            $workerConnectionIds,
-        );
+        $rows = $connection->table('performance_schema.data_lock_waits as lock_wait')
+            ->join('performance_schema.threads as requesting_thread', 'requesting_thread.thread_id', '=', 'lock_wait.requesting_thread_id')
+            ->whereIn('requesting_thread.processlist_id', $workerConnectionIds)
+            ->distinct()
+            ->get(['requesting_thread.processlist_id as connection_id'])
+            ->all();
 
         return $this->sortedIntegers(array_map(
             fn (object $row): int => (int) $row->connection_id,
@@ -1101,19 +1170,19 @@ class AdminSuperAdminConcurrencyTest extends TestCase
     /**
      * @param  array<int, array{status: int, body: array<string, mixed>, connection_id: int}>  $results
      */
-    private function assertSerializedOutcome(array $results, string $expectedValidationMessage): void
+    private function assertSerializedOutcome(array $results, int $expectedStatus, string $expectedMessage): void
     {
         $statuses = array_column($results, 'status');
         sort($statuses);
 
-        $this->assertSame([200, 422], $statuses);
+        $this->assertSame([200, $expectedStatus], $statuses);
 
-        $rejection = collect($results)->firstWhere('status', 422);
+        $rejection = collect($results)->firstWhere('status', $expectedStatus);
         $this->assertIsArray($rejection);
         $this->assertFalse($rejection['body']['success'] ?? null);
-        $this->assertSame(422, $rejection['body']['code'] ?? null);
+        $this->assertSame($expectedStatus, $rejection['body']['code'] ?? null);
         $this->assertStringContainsString(
-            $expectedValidationMessage,
+            $expectedMessage,
             strtolower(json_encode($rejection['body'], JSON_THROW_ON_ERROR)),
         );
     }

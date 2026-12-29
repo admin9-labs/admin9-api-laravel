@@ -1,6 +1,5 @@
 <?php
 
-use App\Exceptions\ClientSafeException;
 use App\Http\Middleware\AddContext;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureJwtAuthenticationVersion;
@@ -13,7 +12,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Mitoop\Http\Responder;
@@ -56,6 +55,16 @@ return Application::configure(basePath: dirname(__DIR__))
         );
         $middleware->prepend(RefreshJwtGuards::class);
         $middleware->prepend(AddContext::class);
+        foreach ([
+            EnsureJwtAuthenticationVersion::class,
+            EnsureAccountIsActive::class,
+            EnsureMemberSession::class,
+            PermissionMiddleware::class,
+            RoleMiddleware::class,
+            RoleOrPermissionMiddleware::class,
+        ] as $beforeBinding) {
+            $middleware->prependToPriorityList(SubstituteBindings::class, $beforeBinding);
+        }
         $middleware->alias([
             'account.active' => EnsureAccountIsActive::class,
             'jwt.version' => EnsureJwtAuthenticationVersion::class,
@@ -74,22 +83,12 @@ return Application::configure(basePath: dirname(__DIR__))
             $responder = app(Responder::class);
 
             return match (true) {
-                $exception instanceof ClientSafeException => $responder->error(
-                    $exception->getMessage(),
-                    $exception->errorCode,
-                    status: $exception->status,
-                ),
                 $exception instanceof AuthenticationException => $responder->error(
                     'Unauthenticated',
                     code: Response::HTTP_UNAUTHORIZED,
                     status: Response::HTTP_UNAUTHORIZED,
                 ),
-                $exception instanceof ValidationException => $responder->error(
-                    Arr::first(Arr::flatten($exception->errors())),
-                    code: $exception->status,
-                    errors: $exception->errors(),
-                    status: $exception->status,
-                ),
+                $exception instanceof ValidationException => app(ApiResponseGenerator::class)->fromValidationException($exception),
                 $exception instanceof HttpExceptionInterface => app(ApiResponseGenerator::class)->fromHttpException($exception),
                 default => $responder->error(
                     'Something went wrong',

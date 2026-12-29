@@ -17,7 +17,7 @@ class StoreUserRequest extends EfficientFormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'min:1', 'max:255'],
             'email' => ['required', 'email', 'max:255', Rule::unique(User::class, 'email')],
             'password' => PasswordPolicy::rules(),
             'is_active' => ['sometimes', 'boolean'],

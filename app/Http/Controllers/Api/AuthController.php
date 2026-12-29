@@ -10,15 +10,13 @@ use App\Models\Member;
 use App\Support\Auth\ChangePassword;
 use App\Support\Auth\LoginLogRecorder;
 use App\Support\Auth\MemberSessionManager;
-use App\Support\Auth\MemberTokenRefreshManager;
 use App\Support\Auth\RefreshJwtToken;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use PHPOpenSourceSaver\JWTAuth\JWT;
-use PHPOpenSourceSaver\JWTAuth\JWTGuard;
 use PHPOpenSourceSaver\JWTAuth\Token;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -30,7 +28,6 @@ class AuthController extends Controller
         private ChangePassword $changePasswordAction,
         private MemberSessionManager $sessions,
         private JWT $jwt,
-        private MemberTokenRefreshManager $refreshes,
     ) {}
 
     public function login(LoginRequest $request): JsonResponse
@@ -54,24 +51,28 @@ class AuthController extends Controller
 
         $credentials = [$identifierField => $account, 'password' => $validated['password']];
 
-        $started = $member === null ? null : $this->sessions->login($member, $credentials);
-        if ($started === null) {
-            $this->loginLogRecorder->record($request, 'member', 'login', false, $account, $member, 'Invalid credentials');
+        return DB::transaction(function () use ($member, $credentials, $request, $account): JsonResponse {
+            $started = $member === null ? null : $this->sessions->login($member, $credentials);
+            if ($started === null) {
+                $this->loginLogRecorder->record($request, 'member', 'login', false, $account, $member, 'Invalid credentials');
 
-            return $this->error(
-                'Invalid credentials',
-                code: Response::HTTP_UNAUTHORIZED,
-                status: Response::HTTP_UNAUTHORIZED,
-            );
-        }
+                return $this->error(
+                    'Invalid credentials',
+                    code: Response::HTTP_UNAUTHORIZED,
+                    status: Response::HTTP_UNAUTHORIZED,
+                );
+            }
 
-        $token = $started['token'];
-        $member = $started['member'];
+            $token = $started['token'];
+            $member = $started['member'];
 
-        $this->recordLogin($request, $member);
-        $this->loginLogRecorder->record($request, 'member', 'login', true, $account, $member);
+            $member->forceFill(['last_login_at' => now(), 'last_login_ip' => $request->ip()]);
+            $response = $this->success($this->tokenPayload($token, $member));
+            $member->save();
+            $this->loginLogRecorder->record($request, 'member', 'login', true, $account, $member);
 
-        return $this->success($this->tokenPayload($token, $member));
+            return $response;
+        }, attempts: 3);
     }
 
     public function me(Request $request): JsonResponse
@@ -107,16 +108,18 @@ class AuthController extends Controller
         $refreshed = $this->refreshJwtToken->handle($request, 'member');
         /** @var Member $member */
         $member = $refreshed['subject'];
+        $response = $this->success($this->tokenPayload($refreshed['token'], $member));
         $this->loginLogRecorder->record($request, 'member', 'refresh', true, $member->email ?? $member->mobile, $member);
 
-        return $this->success($this->tokenPayload($refreshed['token'], $member));
+        return $response;
     }
 
     public function logout(Request $request): JsonResponse
     {
-        $member = $this->guard()->user();
-        $this->sessions->logout($member, $this->refreshes->sessionId($this->guard()->getPayload()));
-        $this->loginLogRecorder->record($request, 'member', 'logout', true, $member?->email ?? $member?->mobile, $member);
+        /** @var Member $member */
+        $member = $request->user('member');
+        $this->sessions->logout($member);
+        $this->loginLogRecorder->record($request, 'member', 'logout', true, $member->email ?? $member->mobile, $member);
 
         return $this->success(message: 'logged out');
     }
@@ -126,14 +129,6 @@ class AuthController extends Controller
         $this->sessions->logoutAll($request->user('member'));
 
         return $this->success(message: 'all sessions logged out');
-    }
-
-    private function guard(): JWTGuard
-    {
-        /** @var JWTGuard $guard */
-        $guard = Auth::guard('member');
-
-        return $guard;
     }
 
     /**
@@ -152,17 +147,5 @@ class AuthController extends Controller
     private function tokenRemainingSeconds(string $token): int
     {
         return max(0, (int) $this->jwt->manager()->setRefreshFlow(false)->decode(new Token($token))->get('exp') - now()->timestamp);
-    }
-
-    private function recordLogin(Request $request, ?Member $member): void
-    {
-        if ($member === null) {
-            return;
-        }
-
-        $member->forceFill([
-            'last_login_at' => now(),
-            'last_login_ip' => $request->ip(),
-        ])->save();
     }
 }

@@ -20,7 +20,7 @@ class StoreSystemConfigRequest extends SystemConfigRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'min:1', 'max:100'],
             'key' => ['required', 'string', 'max:150', 'regex:/^[a-z][a-z0-9_\.\-]*$/', Rule::unique(SystemConfig::class, 'key')],
             'value' => $this->valueRules(),
             'type' => ['sometimes', 'required', 'string', Rule::in(SystemConfig::allowedTypes())],

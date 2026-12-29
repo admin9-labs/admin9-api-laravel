@@ -8,6 +8,7 @@ use App\Support\SystemSettings;
 use Illuminate\Support\Facades\Validator as ValidatorFacade;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
+use JsonException;
 use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
 abstract class SystemConfigRequest extends EfficientFormRequest
@@ -141,8 +142,12 @@ abstract class SystemConfigRequest extends EfficientFormRequest
             return true;
         }
 
-        json_decode((string) $value);
+        try {
+            SystemConfig::decodeJsonValue((string) $value);
+        } catch (JsonException) {
+            return false;
+        }
 
-        return json_last_error() === JSON_ERROR_NONE;
+        return true;
     }
 }

@@ -7,6 +7,8 @@ use App\Models\MemberAuthSession;
 use App\Support\Audit\SecurityActivityRecorder;
 use Closure;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -16,78 +18,73 @@ final class MemberSessionManager
 {
     public function __construct(private SecurityActivityRecorder $activityRecorder) {}
 
-    /** @param array<string, mixed> $credentials
+    /**
+     * @param  array{password: string, email?: string, mobile?: string}  $credentials
      * @return array{token: string, member: Member}|null
      */
     public function login(Member $member, array $credentials): ?array
     {
         return DB::transaction(function () use ($member, $credentials): ?array {
-            $member = Member::query()->lockForUpdate()->findOrFail($member->getKey());
+            $member = Member::query()
+                ->where(Arr::only($credentials, ['email', 'mobile']))
+                ->lockForUpdate()
+                ->find($member->getKey());
             $guard = Auth::guard('member');
-            if (! $member->is_active || ! $guard->getProvider()->validateCredentials($member, $credentials)) {
+            if ($member === null || ! $member->is_active || ! $guard->getProvider()->validateCredentials($member, $credentials)) {
                 return null;
             }
-            $session = $this->create($member);
+            $session = MemberAuthSession::query()->forceCreate([
+                'member_id' => $member->id,
+                'auth_version' => $member->auth_version,
+                'expires_at' => now()->addMinutes((int) config('jwt.refresh_ttl')),
+            ]);
 
             return ['token' => $guard->claims(['sid' => $session->id])->login($member), 'member' => $member];
         }, attempts: 3);
     }
 
-    public function create(Member $member, ?int $issuedAt = null): MemberAuthSession
+    public function sessionId(Payload $payload): string
     {
-        return MemberAuthSession::query()->forceCreate([
-            'member_id' => $member->id, 'auth_version' => $member->auth_version,
-            'expires_at' => (config('jwt.refresh_iat') || $issuedAt === null ? now() : now()->setTimestamp($issuedAt))->addMinutes((int) config('jwt.refresh_ttl')),
-        ]);
-    }
-
-    public function sessionId(Payload $payload): ?string
-    {
-        $claims = $payload->toArray();
-        if (! array_key_exists('sid', $claims)) {
-            return null;
-        }
-        if (! is_string($claims['sid']) || ! Str::isUuid($claims['sid'])) {
+        $sessionId = $payload->get('sid');
+        if (! is_string($sessionId) || ! Str::isUuid($sessionId)) {
             throw new AuthenticationException(guards: ['member']);
         }
 
-        return $claims['sid'];
+        return $sessionId;
     }
 
-    public function validate(Member $member, ?string $sessionId): void
+    public function validate(Member $member, string $sessionId): void
     {
-        if ($sessionId === null) {
-            return;
-        }
-        if (! Str::isUuid($sessionId)
-            || ! MemberAuthSession::query()->whereKey($sessionId)->where('member_id', $member->id)
-                ->where('auth_version', $member->auth_version)->whereNull('revoked_at')->where('expires_at', '>', now())->exists()) {
+        if (! $this->activeSession($member, $sessionId)->exists()) {
             throw new AuthenticationException(guards: ['member']);
         }
+    }
+
+    /** @return Builder<MemberAuthSession> */
+    private function activeSession(Member $member, string $sessionId): Builder
+    {
+        return MemberAuthSession::query()
+            ->whereKey($sessionId)
+            ->where('member_id', $member->id)
+            ->where('auth_version', $member->auth_version)
+            ->whereNull('revoked_at')
+            ->where('expires_at', '>', now());
     }
 
     /** @template TResult
      * @param  Closure(Member, MemberAuthSession): TResult  $callback
      * @return TResult
      */
-    public function withSession(Member $member, ?string $sessionId, Closure $callback, ?int $issuedAt = null): mixed
+    public function withSession(Member $member, string $sessionId, Closure $callback): mixed
     {
-        return DB::transaction(function () use ($member, $sessionId, $callback, $issuedAt): mixed {
+        return DB::transaction(function () use ($member, $sessionId, $callback): mixed {
             $current = Member::query()->lockForUpdate()->findOrFail($member->id);
             if (! $current->is_active || $current->auth_version !== $member->auth_version) {
                 throw new AuthenticationException(guards: ['member']);
             }
-            if ($sessionId === null) {
-                $session = $this->create($current, $issuedAt);
-                if (! $session->expires_at->isFuture()) {
-                    throw new AuthenticationException(guards: ['member']);
-                }
-            } else {
-                $this->validate($current, $sessionId);
-                $session = MemberAuthSession::query()->lockForUpdate()->findOrFail($sessionId);
-                if ($session->revoked_at !== null || ! $session->expires_at->isFuture()) {
-                    throw new AuthenticationException(guards: ['member']);
-                }
+            $session = $this->activeSession($current, $sessionId)->lockForUpdate()->first();
+            if ($session === null || ! $session->expires_at->isFuture()) {
+                throw new AuthenticationException(guards: ['member']);
             }
 
             return $callback($current, $session);
@@ -101,14 +98,13 @@ final class MemberSessionManager
         }
     }
 
-    public function logout(Member $member, ?string $sessionId): void
+    public function logout(Member $member): void
     {
-        if ($sessionId !== null) {
-            $this->withSession($member, $sessionId, function (Member $member, MemberAuthSession $session): void {
-                $session->forceFill(['revoked_at' => now()])->save();
-            });
-        }
-        Auth::guard('member')->logout();
+        $guard = Auth::guard('member');
+        $this->withSession($member, $this->sessionId($guard->getPayload()), function (Member $member, MemberAuthSession $session): void {
+            $session->forceFill(['revoked_at' => now()])->save();
+        });
+        $guard->logout();
     }
 
     public function logoutAll(Member $member): void

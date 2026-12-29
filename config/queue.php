@@ -1,6 +1,6 @@
 <?php
 
-return [
+$config = [
 
     /*
     |--------------------------------------------------------------------------
@@ -130,20 +130,13 @@ return [
         'prune_hours' => (int) env('QUEUE_FAILED_PRUNE_HOURS', 168),
     ],
 
-    /*
-    |--------------------------------------------------------------------------
-    | Queue Operations Monitoring
-    |--------------------------------------------------------------------------
-    |
-    | These values configure the scheduler's built-in queue:monitor command.
-    | Keep the queue list explicit so deployment checks are deterministic and do
-    | not require application-specific jobs to exist.
-    |
-    */
-
-    'monitor' => [
-        'queues' => env('QUEUE_MONITOR_QUEUES', env('QUEUE_CONNECTION', 'database').':'.env('DB_QUEUE', 'default')),
-        'max_jobs' => (int) env('QUEUE_MONITOR_MAX_JOBS', 1000),
-    ],
-
 ];
+
+$config['connections']['failover']['queue'] = $config['connections']['database']['queue'];
+$connection = $config['default'];
+$config['monitor'] = [
+    'queues' => env('QUEUE_MONITOR_QUEUES', $connection.':'.($config['connections'][$connection]['queue'] ?? 'default')),
+    'max_jobs' => (int) env('QUEUE_MONITOR_MAX_JOBS', 1000),
+];
+
+return $config;

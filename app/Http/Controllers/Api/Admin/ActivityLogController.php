@@ -12,13 +12,11 @@ class ActivityLogController extends Controller
 {
     public function index(ListActivityLogsRequest $request): ActivityLogResourceCollection
     {
-        $pageSize = min(max(request()->integer('page_size', 15), 1), 100);
-
         return new ActivityLogResourceCollection(
             Activity::query()
                 ->filter(ActivityLogFilter::class, $request->validated())
                 ->orderByDesc('id')
-                ->paginate($pageSize)
+                ->paginate(...$request->pagination())
         );
     }
 }

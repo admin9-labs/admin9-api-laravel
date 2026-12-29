@@ -11,6 +11,7 @@ use App\Support\SystemSettings;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
 use LogicException;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Concerns\InteractsWithAdminRbac;
@@ -191,6 +192,28 @@ class SystemSettingsTest extends TestCase
         }
     }
 
+    #[TestWith(['basic', '_method'])]
+    #[TestWith(['basic', '_token'])]
+    #[TestWith(['basic', 'system_name_confirmation'])]
+    #[TestWith(['branding', '_method'])]
+    #[TestWith(['branding', '_token'])]
+    #[TestWith(['branding', 'favicon_url_confirmation'])]
+    public function test_settings_return_422_for_undeclared_form_fields_without_writes(string $tab, string $field): void
+    {
+        $headers = $this->settingsManagerHeaders();
+        $payload = $tab === 'basic'
+            ? [...$this->basicPayload(), 'system_name' => 'Changed']
+            : [...$this->brandingPayload(), 'favicon_url' => 'https://cdn.example.test/new.ico'];
+        $values = SystemConfig::query()->orderBy('key')->pluck('value', 'key')->all();
+        $activityCount = Activity::query()->count();
+
+        $this->putJson(ApiRouting::path('/admin/system-settings/'.$tab), [...$payload, $field => null], $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors($field);
+
+        $this->assertSame($values, SystemConfig::query()->orderBy('key')->pluck('value', 'key')->all());
+        $this->assertSame($activityCount, Activity::query()->count());
+    }
+
     public function test_branding_settings_accept_valid_urls_and_clear_values(): void
     {
         $headers = $this->authorizationHeader($this->managerTokenFor(['system.config.update']));
@@ -360,7 +383,7 @@ class SystemSettingsTest extends TestCase
         $ordinary = SystemConfig::factory()->create(['key' => 'custom.setting']);
         $this->patchJson(ApiRouting::path('/admin/system-configs/').$ordinary->id, ['value' => 'changed'], $headers)
             ->assertOk()
-            ->assertJsonPath('data.system_config.value', 'changed');
+            ->assertJsonPath('data.value', 'changed');
         $this->deleteJson(ApiRouting::path('/admin/system-configs/').$ordinary->id, [], $headers)->assertOk();
         $this->assertModelMissing($ordinary);
     }

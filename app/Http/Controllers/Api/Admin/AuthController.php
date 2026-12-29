@@ -10,12 +10,16 @@ use App\Models\Permission;
 use App\Models\User;
 use App\Support\Admin\ReservedAdminRole;
 use App\Support\Auth\ChangePassword;
+use App\Support\Auth\JwtRevocation;
 use App\Support\Auth\LoginLogRecorder;
 use App\Support\Auth\RefreshJwtToken;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use PHPOpenSourceSaver\JWTAuth\Exceptions\JWTException;
 use PHPOpenSourceSaver\JWTAuth\JWTGuard;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -24,6 +28,7 @@ class AuthController extends Controller
     public function __construct(
         private LoginLogRecorder $loginLogRecorder,
         private RefreshJwtToken $refreshJwtToken,
+        private JwtRevocation $revocations,
         private ChangePassword $changePasswordAction,
     ) {}
 
@@ -43,7 +48,12 @@ class AuthController extends Controller
             );
         }
 
-        $token = $this->guard()->attempt($credentials);
+        $token = $user === null ? false : DB::transaction(fn (): string|false => $this->guard()->attempt([
+            ...$credentials,
+            'id' => $user->getKey(),
+            'is_active' => true,
+            static fn (Builder $query): Builder => $query->lockForUpdate(),
+        ]), attempts: 3);
         if ($token === false) {
             $this->loginLogRecorder->record($request, 'admin', 'login', false, $credentials['email'], $user, 'Invalid credentials');
 
@@ -99,8 +109,14 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $user = $this->guard()->user();
-        $this->guard()->logout();
+        $guard = $this->guard();
+        $user = $guard->user();
+        try {
+            $this->revocations->confirm($guard->getPayload(), $guard->logout(...));
+        } catch (JWTException) {
+            throw new AuthenticationException(guards: ['admin']);
+        }
+
         $this->loginLogRecorder->record($request, 'admin', 'logout', true, $user?->email, $user);
 
         return $this->success(message: 'logged out');

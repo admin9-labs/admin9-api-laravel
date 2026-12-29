@@ -4,12 +4,16 @@ namespace Tests\Feature;
 
 use App\Models\DictionaryItem;
 use App\Models\DictionaryType;
+use App\Models\File;
+use App\Models\LoginLog;
+use App\Models\Member;
 use App\Models\Menu;
 use App\Models\SystemConfig;
 use App\Models\User;
 use App\Support\ApiRouting;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -34,7 +38,13 @@ class AdminPaginationMetadataTest extends TestCase
 
         $expectedTotal = $seedRecords();
 
-        $response = $this->getJson(ApiRouting::path($path), ['Authorization' => 'Bearer '.$token])
+        $headers = ['Authorization' => 'Bearer '.$token];
+        $this->getJson(ApiRouting::path($path), $headers)
+            ->assertOk()
+            ->assertJsonPath('meta.page', 1)
+            ->assertJsonPath('meta.page_size', 15);
+
+        $response = $this->getJson(ApiRouting::path($path.'?page_size=2'), $headers)
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('meta.pagination', 'page')
@@ -48,6 +58,13 @@ class AdminPaginationMetadataTest extends TestCase
         foreach ($expectedDataKeys as $key) {
             $response->assertJsonPath("data.0.$key", fn (mixed $value): bool => $value !== null);
         }
+    }
+
+    public function test_model_page_size_is_independent_of_the_http_request(): void
+    {
+        request()->merge(['page_size' => 2]);
+
+        $this->assertSame(30, (new User)->setPerPage(30)->getPerPage());
     }
 
     /**
@@ -129,7 +146,7 @@ class AdminPaginationMetadataTest extends TestCase
         return [
             'users' => [
                 'permission' => 'system.user.view',
-                'path' => '/admin/users?page_size=2',
+                'path' => '/admin/users',
                 'seedRecords' => static function (): int {
                     User::factory()->count(2)->create();
 
@@ -137,9 +154,45 @@ class AdminPaginationMetadataTest extends TestCase
                 },
                 'expectedDataKeys' => ['id', 'email'],
             ],
+            'members' => [
+                'permission' => 'system.member.view',
+                'path' => '/admin/members',
+                'seedRecords' => static fn (): int => Member::factory()->count(3)->create()->count(),
+                'expectedDataKeys' => ['id', 'email'],
+            ],
+            'files' => [
+                'permission' => 'system.file.view',
+                'path' => '/admin/files',
+                'seedRecords' => static fn (): int => File::factory()->count(3)->create()->count(),
+                'expectedDataKeys' => ['id', 'type'],
+            ],
+            'activity logs' => [
+                'permission' => 'system.activity-log.view',
+                'path' => '/admin/activity-logs',
+                'seedRecords' => static function (): int {
+                    foreach (range(1, 3) as $number) {
+                        activity()->log("Action {$number}");
+                    }
+
+                    return Activity::query()->count();
+                },
+                'expectedDataKeys' => ['id', 'description'],
+            ],
+            'login logs' => [
+                'permission' => 'system.login-log.view',
+                'path' => '/admin/login-logs',
+                'seedRecords' => static function (): int {
+                    foreach (range(1, 3) as $number) {
+                        LoginLog::query()->create(['guard' => 'admin', 'event' => 'login', 'account' => "login-{$number}"]);
+                    }
+
+                    return LoginLog::query()->count();
+                },
+                'expectedDataKeys' => ['id', 'event'],
+            ],
             'dictionary types' => [
                 'permission' => 'system.dictionary.view',
-                'path' => '/admin/dictionary-types?page_size=2',
+                'path' => '/admin/dictionary-types',
                 'seedRecords' => static function (): int {
                     DictionaryType::factory()->count(3)->create();
 
@@ -149,7 +202,7 @@ class AdminPaginationMetadataTest extends TestCase
             ],
             'dictionary items' => [
                 'permission' => 'system.dictionary.view',
-                'path' => '/admin/dictionary-items?page_size=2',
+                'path' => '/admin/dictionary-items',
                 'seedRecords' => static function (): int {
                     $dictionaryType = DictionaryType::factory()->create();
                     DictionaryItem::factory()->count(3)->create([
@@ -162,7 +215,7 @@ class AdminPaginationMetadataTest extends TestCase
             ],
             'system configs' => [
                 'permission' => 'system.config.view',
-                'path' => '/admin/system-configs?page_size=2',
+                'path' => '/admin/system-configs',
                 'seedRecords' => static function (): int {
                     SystemConfig::factory()->count(3)->create();
 

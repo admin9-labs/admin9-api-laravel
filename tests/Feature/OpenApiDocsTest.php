@@ -108,11 +108,11 @@ class OpenApiDocsTest extends TestCase
             ->pluck('name')
             ->all();
 
-        foreach (['log_name', 'event', 'subject_type', 'subject_id', 'causer_id', 'created_at', 'sorts', 'page_size', 'page'] as $parameter) {
+        foreach (['log_name', 'event', 'subject_type', 'subject_id', 'causer_id', 'created_at[]', 'sorts', 'page_size', 'page'] as $parameter) {
             $this->assertContains($parameter, $activityLogParameters);
         }
 
-        foreach (['guard', 'event', 'successful', 'account', 'subject_id', 'ip_address', 'created_at', 'sorts', 'page_size', 'page'] as $parameter) {
+        foreach (['guard', 'event', 'successful', 'account', 'subject_id', 'ip_address', 'created_at[]', 'sorts', 'page_size', 'page'] as $parameter) {
             $this->assertContains($parameter, $loginLogParameters);
         }
 
@@ -197,7 +197,7 @@ class OpenApiDocsTest extends TestCase
 
                 foreach ($rules as $rule) {
                     if (str_starts_with($rule, 'max:')) {
-                        $this->assertSame((int) substr($rule, 4), $schema['maxLength']);
+                        $this->assertSame((int) substr($rule, 4), $schema[$type === 'integer' ? 'maximum' : 'maxLength']);
                     }
                     if (str_starts_with($rule, 'min:')) {
                         $this->assertSame((int) substr($rule, 4), $schema['minimum']);
@@ -246,7 +246,7 @@ class OpenApiDocsTest extends TestCase
 
         $this->assertSame('#/components/schemas/DictionaryItemResource', $schemas['DictionaryTypeResource']['properties']['items']['items']['$ref']);
         $this->assertSame('#/components/schemas/DictionaryTypeResource', $schemas['DictionaryItemResource']['properties']['type']['$ref']);
-        $this->assertSame('#/components/schemas/PermissionResource', $schemas['MenuResource']['properties']['permissions']['items']['$ref']);
+        $this->assertSame(['id', 'name', 'display_name', 'is_active'], $schemas['MenuResource']['properties']['permissions']['items']['required']);
     }
 
     public function test_client_member_primary_key_is_read_only_without_changing_other_fields_or_response_references(): void
@@ -285,7 +285,7 @@ class OpenApiDocsTest extends TestCase
 
         foreach (['StoreMenuRequest', 'UpdateMenuRequest'] as $schemaName) {
             $this->assertSame(['type' => ['integer', 'null']], $schemas[$schemaName]['properties']['parent_id']);
-            $this->assertSame(['type' => 'integer', 'format' => 'int64'], $schemas[$schemaName]['properties']['permission_ids']['items']);
+            $this->assertSame(['type' => 'integer', 'format' => 'int64', 'minimum' => 1], $schemas[$schemaName]['properties']['permission_ids']['items']);
         }
 
         foreach ($this->operationsById($document) as $operationId => $operation) {
@@ -343,19 +343,20 @@ class OpenApiDocsTest extends TestCase
     {
         $document = $this->openApiDocument();
 
-        foreach (['/users/{user}', '/roles/{role}', '/dictionary-types/{dictionaryType}'] as $path) {
-            $this->assertSame(
-                '#/components/responses/ApiValidationErrorResponse',
-                $document['paths'][ApiRouting::adminPath($path)]['delete']['responses']['422']['$ref'] ?? null,
-            );
+        $this->assertSame('#/components/responses/ApiValidationErrorResponse', $document['paths'][ApiRouting::adminPath('/users/{user}')]['delete']['responses']['422']['$ref']);
+        foreach (['/menus/{menu}', '/permissions/{permission}', '/roles/{role}', '/dictionary-types/{dictionaryType}'] as $path) {
+            $responses = $document['paths'][ApiRouting::adminPath($path)]['delete']['responses'];
+            $this->assertSame('#/components/responses/ApiConflictResponse', $responses['409']['$ref']);
+            $this->assertArrayNotHasKey('422', $responses);
         }
     }
 
-    public function test_generated_openapi_document_declares_patch_aliases_without_new_operation_ids(): void
+    public function test_partial_updates_are_patch_only_and_all_documented_operations_have_unique_ids(): void
     {
         $document = $this->openApiDocument();
         $updatePaths = [
             '/files/{file}',
+            '/members/{member}',
             '/menus/{menu}',
             '/roles/{role}',
             '/permissions/{permission}',
@@ -367,26 +368,22 @@ class OpenApiDocsTest extends TestCase
 
         foreach ($updatePaths as $path) {
             $pathItem = $document['paths'][ApiRouting::adminPath($path)];
-            $put = $pathItem['put'];
-            unset($put['operationId']);
-
-            $this->assertArrayHasKey('patch', $pathItem, "{$path} must document the runtime PATCH method.");
-            $this->assertArrayNotHasKey('operationId', $pathItem['patch'], 'PATCH aliases must not invent operationIds.');
-            $this->assertSame($put, $pathItem['patch']);
+            $this->assertArrayNotHasKey('put', $pathItem);
+            $this->assertArrayHasKey('operationId', $pathItem['patch']);
         }
 
-        $httpMethods = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'trace'];
-        $operations = collect($document['paths'])->flatMap(
-            fn (array $pathItem): array => array_values(array_intersect_key($pathItem, array_flip($httpMethods))),
-        );
-        $operationIds = $operations->pluck('operationId')->filter()->values();
+        $ids = [];
+        foreach (['admin', 'client'] as $audience) {
+            foreach ($this->openApiDocument($audience)['paths'] as $methods) {
+                foreach ($methods as $operation) {
+                    $this->assertNotEmpty($operation['operationId']);
+                    $ids[$audience][] = $operation['operationId'];
+                }
+            }
+            $this->assertSame($ids[$audience], array_values(array_unique($ids[$audience])));
+        }
 
-        $this->assertCount(74, $operations);
-        $this->assertCount(66, $operationIds);
-        $this->assertCount(66, $operationIds->unique());
-        $clientOperations = $this->operationsById($this->openApiDocument('client'));
-        $this->assertCount(7, $clientOperations);
-        $this->assertSame(['system-settings.public'], array_values(array_intersect($operationIds->all(), array_keys($clientOperations))));
+        $this->assertSame(['system-settings.public'], array_values(array_intersect($ids['admin'], $ids['client'])));
     }
 
     public function test_generated_openapi_document_uses_precise_auth_token_schema(): void
@@ -500,6 +497,7 @@ class OpenApiDocsTest extends TestCase
                 401 => 'ApiUnauthorizedResponse',
                 403 => 'ApiForbiddenResponse',
                 404 => 'ApiNotFoundResponse',
+                409 => 'ApiConflictResponse',
                 413 => 'ApiContentTooLargeResponse',
                 422 => 'ApiValidationErrorResponse',
                 429 => 'ApiRateLimitResponse',
@@ -507,7 +505,7 @@ class OpenApiDocsTest extends TestCase
                 503 => 'ApiServiceUnavailableResponse',
             ];
             if ($api === 'client') {
-                unset($expectedComponents[404]);
+                unset($expectedComponents[404], $expectedComponents[409]);
             }
             $expectedComponentNames = array_values($expectedComponents);
             if ($api === 'admin') {
@@ -518,10 +516,9 @@ class OpenApiDocsTest extends TestCase
                 ];
             }
 
-            $this->assertSame(
-                $expectedComponentNames,
-                array_keys($document['components']['responses']),
-            );
+            foreach ($expectedComponentNames as $componentName) {
+                $this->assertArrayHasKey($componentName, $document['components']['responses']);
+            }
 
             foreach ($expectedComponents as $status => $component) {
                 $response = $document['components']['responses'][$component];
@@ -635,6 +632,31 @@ class OpenApiDocsTest extends TestCase
         }
     }
 
+    public function test_each_catalog_documents_its_own_resource_type(): void
+    {
+        $paths = $this->openApiDocument()['paths'];
+
+        foreach ([
+            'users' => 'UserResource',
+            'members' => 'MemberResource',
+            'dictionary-types' => 'DictionaryTypeResource',
+            'dictionary-items' => 'DictionaryItemResource',
+            'system-configs' => 'SystemConfigResource',
+            'activity-logs' => 'ActivityLogResource',
+            'login-logs' => 'LoginLogResource',
+            'roles' => 'RoleResource',
+            'permissions' => 'PermissionResource',
+            'menus' => 'MenuResource',
+            'menus/tree' => 'NavigationMenuResource',
+            'files' => 'FileResource',
+            'file-directories' => 'FileDirectoryResource',
+        ] as $path => $resource) {
+            $schema = $paths[ApiRouting::adminPath('/'.$path)]['get']['responses']['200']['content']['application/json']['schema'];
+            $items = $schema['properties']['data']['items'];
+            $this->assertSame('#/components/schemas/'.$resource, $items['$ref'] ?? $items['allOf'][0]['$ref'] ?? null, $path);
+        }
+    }
+
     public function test_generated_openapi_document_uses_pagination_metadata_for_paginated_admin_indexes(): void
     {
         $document = $this->openApiDocument();
@@ -642,6 +664,7 @@ class OpenApiDocsTest extends TestCase
         foreach ([
             ApiRouting::adminPath('/users'),
             ApiRouting::adminPath('/members'),
+            ApiRouting::adminPath('/files'),
             ApiRouting::adminPath('/dictionary-types'),
             ApiRouting::adminPath('/dictionary-items'),
             ApiRouting::adminPath('/system-configs'),
@@ -689,6 +712,46 @@ class OpenApiDocsTest extends TestCase
         $this->assertSame(255, $schemas['StoreUserRequest']['properties']['password']['maxLength']);
     }
 
+    public function test_state_conflicts_and_unconfirmed_revocation_have_explicit_http_contracts(): void
+    {
+        $document = $this->openApiDocument();
+        $operations = $this->operationsById($document);
+        foreach (['admin.files.update', 'admin.users.update', 'admin.users.destroy', 'admin.users.roles.update'] as $id) {
+            $responses = $operations[$id]['responses'];
+            $this->assertSame('#/components/responses/ApiConflictResponse', $responses[409]['$ref'] ?? null, $id);
+            $this->assertSame('#/components/responses/ApiValidationErrorResponse', $responses[422]['$ref'] ?? null, $id);
+        }
+
+        foreach (['admin.auth.logout', 'admin.auth.refresh'] as $id) {
+            $this->assertSame('#/components/responses/ApiServiceUnavailableResponse', $operations[$id]['responses'][503]['$ref'] ?? null);
+        }
+        $this->assertSame('integer', $document['components']['responses']['ApiServiceUnavailableResponse']['headers']['Retry-After']['schema']['type']);
+    }
+
+    public function test_nonempty_names_and_operation_specific_constraints_are_documented(): void
+    {
+        $document = $this->openApiDocument();
+        $operations = $this->operationsById($document);
+        foreach (['DictionaryItem', 'DictionaryType', 'FileDirectory', 'Menu', 'Permission', 'Role', 'SystemConfig', 'User'] as $name) {
+            $schema = $document['components']['schemas']["Store{$name}Request"];
+            $this->assertContains('name', $schema['required']);
+            $this->assertSame(1, $schema['properties']['name']['minLength'] ?? null, $name);
+        }
+        $this->assertSame(1, $document['components']['schemas']['UpdateBasicSystemSettingsRequest']['properties']['system_name']['minLength']);
+        foreach (['admin.login-logs.index', 'admin.activity-logs.index'] as $id) {
+            $date = collect($operations[$id]['parameters'])->firstWhere('name', 'created_at[]');
+            $this->assertStringContainsString('start date', $date['description']);
+            $this->assertStringContainsString('UTC', $date['description']);
+        }
+        $ip = collect($operations['admin.login-logs.index']['parameters'])->firstWhere('name', 'ip_address');
+        $this->assertStringContainsString('IPv4 or IPv6', $ip['description']);
+        foreach (['admin.users.update' => ['password'], 'admin.members.update' => ['password', 'password_confirmation', 'is_active', 'auth_version'], 'admin.files.store' => ['type']] as $id => $forbidden) {
+            foreach ($forbidden as $field) {
+                $this->assertStringContainsString($field, $operations[$id]['description'] ?? '', $id);
+            }
+        }
+    }
+
     public function test_refresh_lock_contention_has_a_generic_retryable_service_unavailable_contract(): void
     {
         foreach (['client' => ApiRouting::path('/auth/refresh'), 'admin' => ApiRouting::adminPath('/auth/refresh')] as $api => $path) {
@@ -714,6 +777,7 @@ class OpenApiDocsTest extends TestCase
             ApiRouting::adminPath('/permissions'),
             ApiRouting::adminPath('/menus'),
             ApiRouting::adminPath('/menus/tree'),
+            ApiRouting::adminPath('/file-directories'),
         ] as $path) {
             $schema = $document['paths'][$path]['get']['responses']['200']['content']['application/json']['schema'];
 
@@ -728,7 +792,7 @@ class OpenApiDocsTest extends TestCase
 
         foreach ([ApiRouting::adminPath('/activity-logs'), ApiRouting::adminPath('/login-logs')] as $path) {
             $parameters = collect($document['paths'][$path]['get']['parameters'])->keyBy('name');
-            $createdAt = $parameters['created_at']['schema'];
+            $createdAt = $parameters['created_at[]']['schema'];
 
             $this->assertSame(['array', 'null'], $createdAt['type']);
             $this->assertSame(2, $createdAt['minItems']);
@@ -819,23 +883,29 @@ class OpenApiDocsTest extends TestCase
         $schemas = $this->openApiDocument()['components']['schemas'];
         $menuSchema = $schemas['MenuResource'];
 
-        $this->assertSame(['permission_ids', 'permission_names', 'permissions'], array_values(array_intersect(
-            $menuSchema['required'],
-            ['permission_ids', 'permission_names', 'permissions'],
-        )));
-        $this->assertSame(['type' => 'integer', 'format' => 'int64'], $menuSchema['properties']['permission_ids']['items']);
-        $this->assertSame(['type' => 'string'], $menuSchema['properties']['permission_names']['items']);
-        $this->assertSame('#/components/schemas/PermissionResource', $menuSchema['properties']['permissions']['items']['$ref']);
-        $this->assertArrayNotHasKey('seed_key', $menuSchema['properties']);
+        $this->assertContains('permissions', $menuSchema['required']);
+        foreach (['permission_ids', 'permission_names', 'children', 'seed_key'] as $field) {
+            $this->assertArrayNotHasKey($field, $menuSchema['properties']);
+        }
+        $navigation = $schemas['NavigationMenuResource'];
+        $fields = ['id', 'name', 'code', 'type', 'path', 'component', 'icon', 'children'];
+        $this->assertEqualsCanonicalizing($fields, array_keys($navigation['properties']));
+        $this->assertEqualsCanonicalizing($fields, $navigation['required']);
+        $this->assertSame('#/components/schemas/NavigationMenuResource', $navigation['properties']['children']['items']['$ref']);
+        $operations = $this->operationsById($this->openApiDocument());
+        $tree = $operations['admin.menus.tree']['responses']['200']['content']['application/json']['schema'];
+        $this->assertSame('#/components/schemas/NavigationMenuResource', $tree['properties']['data']['items']['$ref']);
+        $this->assertArrayNotHasKey('admin.roles.permissions.update', $operations);
 
-        foreach (['StoreMenuRequest', 'UpdateMenuRequest'] as $schemaName) {
+        foreach (['StoreMenuRequest', 'UpdateMenuRequest', 'StoreRoleRequest', 'UpdateRoleRequest', 'SyncUserRolesRequest'] as $schemaName) {
             $properties = $schemas[$schemaName]['properties'];
-
-            $this->assertArrayHasKey('permission_ids', $properties);
-            $this->assertSame('Distinct permission IDs. Duplicate IDs are rejected.', $properties['permission_ids']['description']);
-            $this->assertArrayNotHasKey('permission_id', $properties);
-            $this->assertArrayNotHasKey('permission_name', $properties);
-            $this->assertArrayNotHasKey('seed_key', $properties);
+            $key = $schemaName === 'SyncUserRolesRequest' ? 'role_ids' : 'permission_ids';
+            $this->assertFalse($schemas[$schemaName]['additionalProperties']);
+            $this->assertTrue($properties[$key]['uniqueItems']);
+            $this->assertSame('integer', $properties[$key]['items']['type']);
+            foreach (['permission_id', 'permission_name', 'permissions', 'roles', 'seed_key'] as $removed) {
+                $this->assertArrayNotHasKey($removed, $properties);
+            }
         }
     }
 
@@ -898,6 +968,7 @@ class OpenApiDocsTest extends TestCase
             'created_at',
             'updated_at',
         ], $memberSchema['required']);
+        $this->assertSame(['string', 'null'], $memberSchema['properties']['name']['type']);
         $this->assertSame($memberSchema['required'], array_keys($memberSchema['properties']));
         foreach (['created_at', 'updated_at'] as $field) {
             $this->assertSame(['type' => ['string', 'null']], $memberSchema['properties'][$field]);
@@ -973,20 +1044,20 @@ class OpenApiDocsTest extends TestCase
         );
 
         $indexParameters = collect($document['paths'][ApiRouting::adminPath('/members')]['get']['parameters'])->pluck('name')->all();
-        foreach (['page', 'per_page', 'search', 'is_active'] as $parameter) {
+        foreach (['page', 'page_size', 'keyword', 'is_active'] as $parameter) {
             $this->assertContains($parameter, $indexParameters);
         }
-        $this->assertEqualsCanonicalizing(['page', 'per_page', 'search', 'is_active'], $indexParameters);
+        $this->assertEqualsCanonicalizing(['page', 'page_size', 'keyword', 'is_active'], $indexParameters);
         $memberParameters = collect($document['paths'][ApiRouting::adminPath('/members')]['get']['parameters'])->keyBy('name');
         $this->assertSame('boolean', $memberParameters['is_active']['schema']['type']);
         $this->assertEqualsCanonicalizing(
-            ['page', 'per_page', 'search', 'type', 'types[]', 'ungrouped', 'directory_id'],
+            ['page', 'page_size', 'keyword', 'types[]', 'ungrouped', 'directory_id'],
             collect($document['paths'][ApiRouting::adminPath('/files')]['get']['parameters'])->pluck('name')->all(),
         );
 
         foreach (['members', 'files'] as $resource) {
             $search = collect($document['paths'][ApiRouting::adminPath('/'.$resource)]['get']['parameters'])
-                ->firstWhere('name', 'search');
+                ->firstWhere('name', 'keyword');
             $this->assertSame(
                 'Substring search. Percent signs (%), underscores (_), and backslashes are matched literally.',
                 $search['description'],
@@ -1108,7 +1179,7 @@ class OpenApiDocsTest extends TestCase
 
         foreach ([
             ['path' => '/system-configs', 'method' => 'post'],
-            ['path' => '/system-configs/{systemConfig}', 'method' => 'put'],
+            ['path' => '/system-configs/{systemConfig}', 'method' => 'patch'],
             ['path' => '/system-configs/{systemConfig}', 'method' => 'delete'],
         ] as $operation) {
             $conflict = $document['paths'][ApiRouting::adminPath($operation['path'])][$operation['method']]['responses']['409'];
@@ -1128,18 +1199,22 @@ class OpenApiDocsTest extends TestCase
     public function test_generated_openapi_document_exposes_exact_file_management_contract(): void
     {
         $parameters = collect($this->openApiDocument()['paths'][ApiRouting::adminPath('/files')]['get']['parameters'])->keyBy('name');
-        foreach (['type' => 'types', 'types[]' => 'type', 'ungrouped' => 'directory_id', 'directory_id' => 'ungrouped'] as $field => $conflict) {
+        foreach (['ungrouped' => 'directory_id', 'directory_id' => 'ungrouped'] as $field => $conflict) {
             $this->assertStringContainsString('Cannot be combined with '.$conflict, $parameters[$field]['description']);
         }
 
         $document = $this->openApiDocument();
         $operations = $this->operationsById($document);
 
-        foreach (['admin.files.index', 'admin.files.store', 'admin.files.update', 'admin.files.destroy', 'admin.files.by-url.update', 'admin.files.by-url.destroy', 'admin.file-directories.index', 'admin.file-directories.store', 'admin.file-directories.destroy'] as $operationId) {
+        foreach (['admin.files.index', 'admin.files.store', 'admin.files.update', 'admin.files.destroy', 'admin.file-directories.index', 'admin.file-directories.store', 'admin.file-directories.destroy'] as $operationId) {
             $this->assertArrayHasKey($operationId, $operations);
         }
 
+        $this->assertArrayNotHasKey(ApiRouting::adminPath('/files/by-url'), $document['paths']);
+        $this->assertArrayNotHasKey('type', $parameters);
         $typeFilter = collect($operations['admin.files.index']['parameters'])->firstWhere('name', 'types[]');
+        $this->assertTrue($typeFilter['schema']['uniqueItems']);
+        $this->assertSame(1, $typeFilter['schema']['minItems']);
         $this->assertFalse($typeFilter['required'] ?? false);
         $this->assertSame('array', $typeFilter['schema']['type']);
         $this->assertArrayNotHasKey('enum', $typeFilter['schema']);
@@ -1152,7 +1227,13 @@ class OpenApiDocsTest extends TestCase
         $requestSchema = $document['components']['schemas'][str($requestReference)->afterLast('/')->toString()];
         $this->assertSame(['file'], $requestSchema['required']);
         $this->assertArrayHasKey('directory_id', $requestSchema['properties']);
-        $this->assertArrayHasKey('allowed_types', $requestSchema['properties']);
+        $this->assertArrayNotHasKey('allowed_types', $requestSchema['properties']);
+        $allowed = $requestSchema['properties']['allowed_types[]'];
+        $this->assertSame('array', $allowed['type']);
+        $this->assertSame(1, $allowed['minItems']);
+        $this->assertSame(count(app(FileUploadPolicy::class)->types()), $allowed['maxItems']);
+        $this->assertSame(app(FileUploadPolicy::class)->types(), $allowed['items']['enum']);
+        $this->assertTrue($allowed['uniqueItems']);
         $this->assertSame('binary', $requestSchema['properties']['file']['format']);
         $this->assertArrayNotHasKey('type', $requestSchema['properties']);
         $this->assertSame(
@@ -1192,10 +1273,11 @@ class OpenApiDocsTest extends TestCase
                 $this->assertArrayNotHasKey('readOnly', $property, $field);
             }
         }
-        foreach (['StoreFileRequest', 'UpdateFileRequest', 'UpdateFileByUrlRequest'] as $schemaName) {
+        foreach (['StoreFileRequest', 'UpdateFileRequest'] as $schemaName) {
             $this->assertArrayNotHasKey('readOnly', $document['components']['schemas'][$schemaName]['properties']['directory_id']);
         }
-        $this->assertArrayNotHasKey('readOnly', $document['components']['schemas']['UpdateFileByUrlRequest']['properties']['url']);
+        $this->assertArrayNotHasKey('UpdateFileByUrlRequest', $document['components']['schemas']);
+        $this->assertArrayNotHasKey('DeleteFileByUrlRequest', $document['components']['schemas']);
         $this->assertSame(app(FileUploadPolicy::class)->types(), $fileSchema['properties']['type']['enum']);
         $this->assertSame(['image', 'document', 'video', 'audio', 'other'], $fileSchema['properties']['type']['enum']);
         $this->assertSame(['pending', 'ready', 'failed'], $fileSchema['properties']['status']['enum']);

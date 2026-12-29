@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\ListPaginatedRequest;
 use App\Http\Requests\Admin\ResetUserPasswordRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateUserRequest;
@@ -10,6 +11,7 @@ use App\Http\Resources\Admin\UserResource;
 use App\Http\Resources\Admin\UserResourceCollection;
 use App\Models\User;
 use App\Support\Admin\ReservedAdminRole;
+use App\Support\Admin\UniqueField;
 use App\Support\Audit\SecurityActivityRecorder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,56 +26,52 @@ class UserController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index(): UserResourceCollection
+    public function index(ListPaginatedRequest $request): UserResourceCollection
     {
         return new UserResourceCollection(
-            User::query()->with('roles')->orderByDesc('id')->paginate()
+            User::query()
+                ->with('roles')
+                ->orderByDesc('id')
+                ->paginate(...$request->pagination())
         );
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreUserRequest $request): JsonResponse
+    public function store(StoreUserRequest $request): UserResource
     {
-        $user = DB::transaction(fn (): User => User::query()->create($request->validated()));
+        $user = DB::transaction(fn (): User => UniqueField::save(new User($request->validated()), 'email'));
 
-        return $this->success([
-            'user' => UserResource::make($user->load('roles')),
-        ]);
+        return UserResource::make($user->load('roles'));
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(User $user): JsonResponse
+    public function show(User $user): UserResource
     {
-        return $this->success([
-            'user' => UserResource::make($user->load('roles')),
-        ]);
+        return UserResource::make($user->load('roles'));
     }
 
     /**
-     * Update the specified resource in storage.
+     * Update an administrator profile.
+     *
+     * Use the separate password reset operation. Supplying password here returns 422.
      */
-    public function update(UpdateUserRequest $request, User $user): JsonResponse
+    public function update(UpdateUserRequest $request, User $user): UserResource
     {
         $validated = $request->validated();
 
         $user = DB::transaction(function () use ($request, $user, $validated): User {
-            $activeSuperAdminIds = collect();
-
-            if (array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']) {
-                $activeSuperAdminIds = ReservedAdminRole::activeSuperAdminIdsForUpdate();
-            }
-
+            $activeSuperAdminIds = ReservedAdminRole::activeSuperAdminIdsForUpdate();
             $user = ReservedAdminRole::lockUserForUpdate($user);
-            $this->assertReservedRoleHolderCanBeManaged($request, $user);
 
             if (array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']) {
                 $this->assertUserCanBeDisabled($request, $user, $activeSuperAdminIds);
             }
 
+            $this->assertReservedRoleHolderCanBeManaged($request, $user, $activeSuperAdminIds);
             $user->fill($validated);
 
             $authenticationMustBeInvalidated = $user->isDirty('email')
@@ -85,14 +83,12 @@ class UserController extends Controller
                 ]);
             }
 
-            $user->save();
+            UniqueField::save($user, 'email');
 
             return $user;
         }, attempts: 3);
 
-        return $this->success([
-            'user' => UserResource::make($user->refresh()->load('roles')),
-        ]);
+        return UserResource::make($user->refresh()->load('roles'));
     }
 
     /**
@@ -118,6 +114,7 @@ class UserController extends Controller
         $password = $request->validated('password');
 
         DB::transaction(function () use ($actor, $password, $request, $user): void {
+            $activeSuperAdminIds = ReservedAdminRole::activeSuperAdminIdsForUpdate();
             $user = ReservedAdminRole::lockUserForUpdate($user);
 
             if ($this->isCurrentAdmin($request, $user)) {
@@ -126,7 +123,7 @@ class UserController extends Controller
                 ]);
             }
 
-            $this->assertReservedRoleHolderCanBeManaged($request, $user);
+            $this->assertReservedRoleHolderCanBeManaged($request, $user, $activeSuperAdminIds);
 
             $user->forceFill([
                 'password' => $password,
@@ -136,7 +133,7 @@ class UserController extends Controller
             if ($actor instanceof User) {
                 $this->activityRecorder->record($user, $actor, 'admin', 'password_reset');
             }
-        });
+        }, attempts: 3);
 
         return $this->success(message: 'password reset');
     }
@@ -152,11 +149,7 @@ class UserController extends Controller
             ]);
         }
 
-        if (ReservedAdminRole::isLastActiveSuperAdmin($user, $activeSuperAdminIds)) {
-            throw ValidationException::withMessages([
-                'is_active' => ['The last active super-admin cannot be disabled.'],
-            ]);
-        }
+        abort_if(ReservedAdminRole::isLastActiveSuperAdmin($user, $activeSuperAdminIds), 409, 'The last active super-admin cannot be disabled.');
     }
 
     /**
@@ -170,13 +163,9 @@ class UserController extends Controller
             ]);
         }
 
-        $this->assertReservedRoleHolderCanBeManaged($request, $user);
+        abort_if(ReservedAdminRole::isLastActiveSuperAdmin($user, $activeSuperAdminIds), 409, 'The last active super-admin cannot be deleted.');
 
-        if (ReservedAdminRole::isLastActiveSuperAdmin($user, $activeSuperAdminIds)) {
-            throw ValidationException::withMessages([
-                'user' => ['The last active super-admin cannot be deleted.'],
-            ]);
-        }
+        $this->assertReservedRoleHolderCanBeManaged($request, $user, $activeSuperAdminIds);
     }
 
     private function isCurrentAdmin(Request $request, User $user): bool
@@ -185,12 +174,15 @@ class UserController extends Controller
             && $request->user('admin')->is($user);
     }
 
-    private function assertReservedRoleHolderCanBeManaged(Request $request, User $user): void
+    /**
+     * @param  Collection<int, int>  $activeSuperAdminIds
+     */
+    private function assertReservedRoleHolderCanBeManaged(Request $request, User $user, Collection $activeSuperAdminIds): void
     {
         $actor = $request->user('admin');
 
-        if (ReservedAdminRole::userHasReservedRole($user)
-            && (! $actor instanceof User || ! ReservedAdminRole::userIsSuperAdmin($actor))) {
+        if ((! $actor instanceof User || ! $activeSuperAdminIds->contains($actor->getKey()))
+            && ReservedAdminRole::userHasReservedRole($user)) {
             throw ValidationException::withMessages([
                 'user' => ['Only super-admin users may manage accounts with reserved admin roles.'],
             ]);
