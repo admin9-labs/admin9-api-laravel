@@ -18,6 +18,13 @@ class DictionaryItemResource extends Resource
      */
     public function toArray(Request $request): array
     {
+        // Legacy values can still fit the item detail even when nested lists cannot encode them.
+        $depth = match (true) {
+            $request->routeIs('admin.dictionary-items.index') => 512 - 3,
+            $request->routeIs('admin.dictionary-items.*') => 512 - 2,
+            default => 512 - 4,
+        };
+
         return [
             'id' => $this->id,
             'dictionary_type_id' => (int) $this->dictionary_type_id,
@@ -25,7 +32,7 @@ class DictionaryItemResource extends Resource
             'code' => $this->code,
             'value' => $this->value,
             'description' => $this->description,
-            'meta' => $this->meta,
+            'meta' => DictionaryItem::readableMeta($this->meta, $depth),
             'sort' => (int) $this->sort,
             'is_active' => $this->is_active,
             'type' => DictionaryTypeResource::make($this->whenLoaded('type')),

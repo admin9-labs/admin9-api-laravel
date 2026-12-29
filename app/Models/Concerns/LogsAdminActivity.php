@@ -2,6 +2,7 @@
 
 namespace App\Models\Concerns;
 
+use App\Support\Audit\AdminActivityRecorder;
 use App\Support\Security\SensitiveDataSanitizer;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
@@ -29,7 +30,7 @@ trait LogsAdminActivity
     public function tapActivity(Activity $activity, string $eventName): void
     {
         $properties = $this->transformAuditProperties(
-            $activity->properties?->toArray() ?? [],
+            AdminActivityRecorder::properties($activity),
             $eventName,
         );
 

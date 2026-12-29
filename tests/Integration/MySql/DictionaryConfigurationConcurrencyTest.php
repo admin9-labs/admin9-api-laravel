@@ -29,6 +29,43 @@ class DictionaryConfigurationConcurrencyTest extends TestCase
         $this->artisan('migrate:fresh', ['--force' => true])->assertExitCode(0);
     }
 
+    public function test_dictionary_metadata_reserves_room_for_mysql_audit_json(): void
+    {
+        $this->withToken($this->managerTokenFor(['system.dictionary.create', 'system.dictionary.update']));
+        $type = DictionaryType::factory()->create();
+        $fields = ['dictionary_type_id' => $type->id, 'name' => 'Nested', 'code' => 'nested'];
+        $meta = json_decode(str_repeat('[', 98).'1'.str_repeat(']', 98), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->postJson(route('admin.dictionary-items.store'), $fields + ['meta' => $meta])->assertOk();
+        $item = DictionaryItem::query()->sole();
+        $this->assertSame($meta, Activity::query()->forSubject($item)->sole()->properties['attributes']['meta']);
+        $this->postJson(route('admin.dictionary-items.store'), ['code' => 'too_deep', 'meta' => [$meta]] + $fields)
+            ->assertUnprocessable()->assertJsonValidationErrors('meta');
+        $this->patchJson(route('admin.dictionary-items.update', $item), ['meta' => [$meta]])
+            ->assertUnprocessable()->assertJsonValidationErrors('meta');
+        $this->assertDatabaseCount('dictionary_items', 1);
+        $this->assertSame($meta, $item->fresh()->meta);
+        $this->assertSame(1, Activity::query()->forSubject($item)->count());
+    }
+
+    public function test_repairing_legacy_metadata_that_only_fits_the_item_column_keeps_a_sanitized_audit(): void
+    {
+        $this->withToken($this->managerTokenFor(['system.dictionary.update', 'system.activity-log.view']));
+        $item = DictionaryItem::factory()->create();
+        $raw = str_repeat('[', 99).'{"label":"legacy","token":"hidden"}'.str_repeat(']', 99);
+        DB::table('dictionary_items')->where('id', $item->id)->update(['meta' => $raw]);
+
+        $this->patchJson(route('admin.dictionary-items.update', $item), ['meta' => ['fixed' => true]])->assertOk();
+
+        $this->assertSame(['fixed' => true], $item->fresh()->meta);
+        $audit = Activity::query()->forSubject($item)->where('event', 'updated')->sole();
+        $this->assertSame(['fixed' => true], $audit->properties['attributes']['meta']);
+        $sanitized = str_repeat('[', 99).'{"label":"legacy"}'.str_repeat(']', 99);
+        $this->assertSame($sanitized, $audit->properties['old']['meta']);
+        $this->getJson(ApiRouting::adminPath('/activity-logs'))->assertOk()->assertDontSee('hidden')
+            ->assertJsonPath('data.0.properties.old.meta', json_decode($sanitized, true, flags: JSON_THROW_ON_ERROR));
+    }
+
     public function test_dictionary_type_deletion_serializes_with_item_creation(): void
     {
         $token = $this->managerTokenFor(['system.dictionary.create', 'system.dictionary.delete']);
