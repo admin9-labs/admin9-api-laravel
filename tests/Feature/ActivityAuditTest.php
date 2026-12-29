@@ -280,10 +280,10 @@ class ActivityAuditTest extends TestCase
 
     public function test_password_changed_and_reset_events_do_not_store_plaintext_or_hashes(): void
     {
-        $this->createPermission('system.user.update');
+        $this->createPermission('system.user.reset-password');
 
         $resetActor = User::factory()->create(['email' => 'audit-password-reset-actor@example.com']);
-        $resetActor->givePermissionTo('system.user.update');
+        $resetActor->givePermissionTo('system.user.reset-password');
         $resetToken = $this->adminTokenFor($resetActor);
         $resetTarget = User::factory()->create(['email' => 'audit-password-reset-target@example.com']);
         $resetOldHash = $resetTarget->password;

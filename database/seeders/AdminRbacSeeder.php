@@ -34,14 +34,30 @@ class AdminRbacSeeder extends Seeder
         try {
             DB::transaction(function () use ($permissionRegistrar): void {
                 $permissions = collect($this->builtInPermissions())
-                    ->map(fn (array $definition): Permission => $this->seedPermission($definition));
+                    ->map(fn (array $definition): Permission => $this->seedPermission($definition))
+                    ->keyBy('name');
+
+                $reset = $permissions['system.user.reset-password'];
+                if ($reset->wasRecentlyCreated && ! $permissions['system.user.update']->wasRecentlyCreated) {
+                    throw new LogicException('Run php artisan migrate before seeding an existing installation. Password reset grants require a separate upgrade.');
+                }
+
+                $buttonKey = 'admin9.core.system.users.reset-password';
+                if (! $reset->wasRecentlyCreated
+                    && ! Menu::query()->where('seed_key', $buttonKey)->lockForUpdate()->exists()
+                    && ! DB::table('menu_seed_tombstones')->whereIn('seed_key', ['admin9.core.system.users', $buttonKey])->lockForUpdate()->exists()) {
+                    throw new LogicException('Cannot seed a button for unverified system.user.reset-password. Run php artisan migrate first.');
+                }
 
                 $permissionRegistrar->forgetCachedPermissions();
 
                 $superAdmin = $this->seedRole(ReservedAdminRole::SUPER_ADMIN);
                 $systemAdmin = $this->seedRole(ReservedAdminRole::SYSTEM_ADMIN);
                 if ($systemAdmin->wasRecentlyCreated) {
-                    $systemAdmin->givePermissionTo($permissions);
+                    if (! $reset->wasRecentlyCreated) {
+                        $permissions->forget($reset->name);
+                    }
+                    $systemAdmin->givePermissionTo($permissions->values());
                 }
 
                 if (app()->environment(['local', 'testing'])) {
@@ -134,6 +150,7 @@ class AdminRbacSeeder extends Seeder
             ['name' => 'system.user.update', 'display_name' => '用户更新', 'group' => 'system.user', 'description' => '更新后台用户', 'sort' => 130],
             ['name' => 'system.user.delete', 'display_name' => '用户删除', 'group' => 'system.user', 'description' => '删除后台用户', 'sort' => 140],
             ['name' => 'system.user.assign-role', 'display_name' => '用户分配角色', 'group' => 'system.user', 'description' => '为后台用户分配角色', 'sort' => 150],
+            ['name' => 'system.user.reset-password', 'display_name' => '用户重置密码', 'group' => 'system.user', 'description' => '重置后台用户密码', 'sort' => 160],
             ['name' => 'system.member.view', 'display_name' => '会员查看', 'group' => 'system.member', 'description' => '查看会员', 'sort' => 810],
             ['name' => 'system.member.create', 'display_name' => '会员创建', 'group' => 'system.member', 'description' => '创建会员', 'sort' => 820],
             ['name' => 'system.member.update', 'display_name' => '会员更新', 'group' => 'system.member', 'description' => '更新会员资料', 'sort' => 830],
@@ -177,7 +194,7 @@ class AdminRbacSeeder extends Seeder
         return [
             ...$this->pageWithButtons('admin9.core.system.roles', 'system.roles', '角色管理', '/system/roles', 'system/roles/index', 'user-group', 'system.role', 20),
             ...$this->pageWithButtons('admin9.core.system.permissions', 'system.permissions', '权限管理', '/system/permissions', 'system/permissions/index', 'lock', 'system.permission', 25),
-            ...$this->pageWithButtons('admin9.core.system.users', 'system.users', '用户管理', '/system/users', 'system/users/index', 'user', 'system.user', 30, ['assign-role' => '分配角色']),
+            ...$this->pageWithButtons('admin9.core.system.users', 'system.users', '用户管理', '/system/users', 'system/users/index', 'user', 'system.user', 30, ['assign-role' => '分配角色', 'reset-password' => '重置密码']),
             ...$this->memberPageWithButtons(),
             ...$this->filePageWithButtons(),
             ...$this->pageWithButtons('admin9.core.system.menus', 'system.menus', '菜单管理', '/system/menus', 'system/menus/index', 'menu', 'system.menu', 40),
@@ -275,6 +292,7 @@ class AdminRbacSeeder extends Seeder
                         'create' => 10,
                         'update' => 20,
                         'delete' => 30,
+                        'reset-password' => 50,
                         default => 40,
                     },
                     'is_visible' => false,

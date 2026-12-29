@@ -73,7 +73,7 @@ Route::name('admin.')->group(function () use ($adminPermission): void {
             ->middleware($adminPermission('system.user.assign-role'))
             ->name('users.roles.update');
         Route::put('/users/{user}/password', [UserController::class, 'resetPassword'])
-            ->middleware($adminPermission('system.user.update'))
+            ->middleware($adminPermission('system.user.reset-password'))
             ->name('users.password.update');
 
         Route::apiResource('members', MemberController::class)

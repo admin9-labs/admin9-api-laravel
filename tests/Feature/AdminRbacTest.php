@@ -276,7 +276,7 @@ class AdminRbacTest extends TestCase
             ->where('is_system', true)
             ->get();
 
-        $this->assertCount(37, $permissions);
+        $this->assertCount(38, $permissions);
         $this->assertContains('system.activity-log.view', $permissions->pluck('name'));
         $this->assertContains('system.login-log.view', $permissions->pluck('name'));
         $this->assertContains('system.member.invalidate-sessions', $permissions->pluck('name'));
