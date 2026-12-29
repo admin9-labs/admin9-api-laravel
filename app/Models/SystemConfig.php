@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use JsonException;
 
 #[Fillable(['name', 'key', 'value', 'type', 'config_group', 'description', 'is_public', 'is_active', 'sort'])]
 class SystemConfig extends Model
@@ -65,16 +66,35 @@ class SystemConfig extends Model
         return SensitiveDataSanitizer::containsSensitiveTerm($value);
     }
 
+    /**
+     * @throws JsonException
+     */
+    public static function decodeJsonValue(string $value): mixed
+    {
+        // Reserve three levels for the response envelope, data list and config record.
+        $decoded = json_decode($value, depth: 512 - 3, flags: JSON_THROW_ON_ERROR);
+        json_encode($decoded, JSON_THROW_ON_ERROR);
+
+        return $decoded;
+    }
+
     public function resolvedValue(): mixed
     {
         if ($this->value === null) {
             return null;
         }
 
+        if ($this->type === self::TYPE_JSON) {
+            try {
+                return self::decodeJsonValue($this->value);
+            } catch (JsonException) {
+                return null;
+            }
+        }
+
         return match ($this->type) {
             self::TYPE_INTEGER => (int) $this->value,
             self::TYPE_BOOLEAN => filter_var($this->value, FILTER_VALIDATE_BOOLEAN),
-            self::TYPE_JSON => json_decode($this->value),
             default => $this->value,
         };
     }

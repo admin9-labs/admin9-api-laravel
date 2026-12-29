@@ -46,83 +46,11 @@ final class SystemSettings
     ];
 
     /**
-     * @return array<string, array{name: string, type: string, config_group: string, description: string, is_public: bool, is_active: bool, sort: int}>
-     */
-    public static function definitions(): array
-    {
-        return [
-            self::SYSTEM_NAME_KEY => [
-                'name' => '系统名称',
-                'type' => SystemConfig::TYPE_STRING,
-                'config_group' => self::IDENTITY_GROUP,
-                'description' => '系统对外展示名称',
-                'is_public' => true,
-                'is_active' => true,
-                'sort' => 10,
-            ],
-            self::COPYRIGHT_KEY => [
-                'name' => '版权信息',
-                'type' => SystemConfig::TYPE_TEXT,
-                'config_group' => self::IDENTITY_GROUP,
-                'description' => '系统页脚版权信息',
-                'is_public' => true,
-                'is_active' => true,
-                'sort' => 20,
-            ],
-            self::ICP_FILING_NUMBER_KEY => [
-                'name' => 'ICP备案号',
-                'type' => SystemConfig::TYPE_STRING,
-                'config_group' => self::IDENTITY_GROUP,
-                'description' => 'ICP备案编号',
-                'is_public' => true,
-                'is_active' => true,
-                'sort' => 30,
-            ],
-            self::NAVIGATION_LOGO_URL_KEY => [
-                'name' => '后台导航 Logo URL',
-                'type' => SystemConfig::TYPE_STRING,
-                'config_group' => self::BRANDING_GROUP,
-                'description' => '后台导航使用的 Logo URL',
-                'is_public' => true,
-                'is_active' => true,
-                'sort' => 40,
-            ],
-            self::LOGIN_LOGO_URL_KEY => [
-                'name' => '登录页 Logo URL',
-                'type' => SystemConfig::TYPE_STRING,
-                'config_group' => self::BRANDING_GROUP,
-                'description' => '登录页使用的 Logo URL',
-                'is_public' => true,
-                'is_active' => true,
-                'sort' => 50,
-            ],
-            self::LOGIN_BACKGROUND_URL_KEY => [
-                'name' => '登录页背景图 URL',
-                'type' => SystemConfig::TYPE_STRING,
-                'config_group' => self::BRANDING_GROUP,
-                'description' => '登录页使用的背景图片 URL',
-                'is_public' => true,
-                'is_active' => true,
-                'sort' => 60,
-            ],
-            self::FAVICON_URL_KEY => [
-                'name' => '浏览器图标 URL',
-                'type' => SystemConfig::TYPE_STRING,
-                'config_group' => self::BRANDING_GROUP,
-                'description' => '浏览器 Favicon URL',
-                'is_public' => true,
-                'is_active' => true,
-                'sort' => 70,
-            ],
-        ];
-    }
-
-    /**
      * @return array<int, string>
      */
     public static function managedKeys(): array
     {
-        return array_keys(self::definitions());
+        return array_values(self::BASIC_FIELDS + self::BRANDING_FIELDS);
     }
 
     /**
