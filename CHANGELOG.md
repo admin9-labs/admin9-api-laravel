@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+### Changed
+
+- Updated Laravel Framework from 13.46.0 to 13.50.0 and Symfony HttpFoundation and HttpKernel from 7.4.27 to 7.4.28. Install the locked dependencies with `composer install`. Both OpenAPI documents remain at 1.0.0. No database migration or client changes are required when upgrading from 1.0.0. See the [release notes](docs/release-v1.0.1.md).
+
 ## 1.0.0
 
 This is the first stable API baseline. The changes below are relative to v0.6.4. Read the [upgrade guide](README.md#upgrading-from-v064-to-100) before running migrations.

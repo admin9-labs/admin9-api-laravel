@@ -2,7 +2,7 @@
 
 Admin9 API Laravel is a lightweight starting point for Laravel 13 projects that need a member API and an administration API. It includes JWT sessions, roles and permissions, menus, file management, dictionaries, settings and audit logs. Add application features with Laravel routes, Form Requests, Eloquent and API Resources.
 
-**Version 1.0.0** · [Changelog](CHANGELOG.md) · [Release notes](docs/release-v1.0.0.md) · [Client OpenAPI](docs/client-api.json) · [Admin OpenAPI](docs/admin-api.json) · [MIT license](LICENSE)
+**Version 1.0.1** · [Changelog](CHANGELOG.md) · [Release notes](docs/release-v1.0.1.md) · [Client OpenAPI](docs/client-api.json) · [Admin OpenAPI](docs/admin-api.json) · [MIT license](LICENSE)
 
 **Upgrading an existing project?** Start with the [v0.6.4 upgrade guide](#upgrading-from-v064-to-100). Use the setup commands below only for a fresh installation. They run migrations and can replace the storage link.
 
@@ -18,7 +18,7 @@ Run `composer check-platform-reqs --lock` to check the PHP extensions required b
 
 ## Local development
 
-Start with a fresh Git checkout of tag `v1.0.0` or extract the corresponding source archive. Open the directory containing `composer.json`. Keep hidden files and directories, including `.env.example` and `.github`. The workflow tests read `.github/workflows/ci.yml`.
+Start with a fresh Git checkout of tag `v1.0.1` or extract the corresponding source archive. Open the directory containing `composer.json`. Keep hidden files and directories, including `.env.example` and `.github`. The workflow tests read `.github/workflows/ci.yml`.
 
 The sample environment uses SQLite. Check that the environment points to a disposable development database and isolated cache and storage. Make `storage/` and `bootstrap/cache/` writable. In a fresh local copy, run these commands in order.
 
