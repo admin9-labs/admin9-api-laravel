@@ -71,6 +71,7 @@ class AdminRbacUpgradeTest extends TestCase
 
         $this->assertSame('system.member.reset-password', $reset->refresh()->name);
         $this->assertSame('SYSTEM.MEMBER.INVALIDATE-SESSIONS', $other->refresh()->name);
+        $this->assertDatabaseCount('permissions', 2);
     }
 
     public function test_case_variant_menu_code_collision_leaves_the_project_menu_untouched(): void
@@ -87,6 +88,13 @@ class AdminRbacUpgradeTest extends TestCase
         $this->assertDatabaseMissing('menus', ['seed_key' => 'admin9.core.system.files']);
         $this->assertSame('SYSTEM.FILES', $custom->refresh()->code);
         $this->assertNull($custom->seed_key);
+        $this->assertDatabaseCount('menus', 1);
+        $this->assertDatabaseCount('menu_permission', 0);
+        $this->assertDatabaseCount('permissions', 0);
+        $this->assertDatabaseCount('roles', 0);
+        $this->assertDatabaseCount('role_has_permissions', 0);
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('model_has_roles', 0);
     }
 
     public function test_reseeding_preserves_existing_grants_without_extending_password_reset_access(): void

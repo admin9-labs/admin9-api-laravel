@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Menu;
 use App\Models\Permission;
 use App\Models\User;
+use App\Support\Admin\AdminPermissionChecker;
 use Database\Seeders\AdminRbacSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -88,6 +89,21 @@ class AdminPasswordResetPermissionMigrationTest extends TestCase
         $this->assertTrue($user->can('system.user.update'));
     }
 
+    public function test_reseeding_keeps_admin_reset_disabled_even_with_an_active_member_permission_of_the_same_name(): void
+    {
+        $memberReset = $this->createAdminPermission(self::RESET, guardName: 'member');
+        $this->seed(AdminRbacSeeder::class);
+        $superAdmin = $this->createSuperAdmin('super@example.test');
+        $reset = Permission::findByName(self::RESET, 'admin');
+        $reset->update(['is_active' => false]);
+
+        $this->seed(AdminRbacSeeder::class);
+
+        $this->assertFalse($reset->refresh()->is_active);
+        $this->assertTrue($memberReset->refresh()->is_active);
+        $this->assertFalse(app(AdminPermissionChecker::class)->canAccess($superAdmin, self::RESET));
+    }
+
     public function test_recreating_a_missing_system_role_does_not_restore_reset_access(): void
     {
         $this->seed(AdminRbacSeeder::class);
@@ -109,6 +125,23 @@ class AdminPasswordResetPermissionMigrationTest extends TestCase
 
         $this->assertDatabaseMissing('menus', ['seed_key' => self::BUTTON]);
         $this->assertDatabaseHas('permissions', ['name' => self::RESET]);
+    }
+
+    public function test_reseeding_a_deleted_users_page_does_not_recreate_the_page_or_its_reset_button(): void
+    {
+        $this->seed(AdminRbacSeeder::class);
+        $page = Menu::query()->where('code', 'system.users')->sole();
+        DB::table('menu_seed_tombstones')->insert(['seed_key' => $page->seed_key, 'deleted_at' => now()]);
+        $page->children()->delete();
+        $page->delete();
+
+        $this->seed(AdminRbacSeeder::class);
+        $this->seed(AdminRbacSeeder::class);
+
+        $this->assertDatabaseHas('menu_seed_tombstones', ['seed_key' => $page->seed_key]);
+        $this->assertDatabaseMissing('menus', ['seed_key' => $page->seed_key]);
+        $this->assertDatabaseMissing('menus', ['seed_key' => self::BUTTON]);
+        $this->assertTrue(Role::findByName('system-admin', 'admin')->hasPermissionTo(self::RESET));
     }
 
     private function seedIncompletePermissions(): Permission

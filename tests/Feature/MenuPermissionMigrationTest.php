@@ -19,6 +19,9 @@ class MenuPermissionMigrationTest extends TestCase
     {
         $this->assertFalse(Schema::hasColumn('menus', 'permission_name'));
         $this->assertFalse(Schema::hasColumn('menus', 'permission_id'));
+        $this->assertTrue(collect(Schema::getIndexes('menu_permission'))->contains(
+            static fn (array $index): bool => $index['columns'] === ['permission_id'] && ! $index['unique'],
+        ));
 
         $menu = Menu::factory()->create();
         $view = $this->createAdminPermission('project.view');
