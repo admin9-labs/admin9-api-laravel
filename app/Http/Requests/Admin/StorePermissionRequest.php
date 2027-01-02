@@ -2,11 +2,11 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Models\Permission;
 use Illuminate\Validation\Rule;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class StorePermissionRequest extends EfficientFormRequest
+class StorePermissionRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

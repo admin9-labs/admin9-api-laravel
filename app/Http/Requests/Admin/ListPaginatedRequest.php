@@ -2,12 +2,12 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use Illuminate\Validation\Validator;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 use Mitoop\LaravelQueryBuilder\AbstractFilter;
 use Mitoop\LaravelQueryBuilder\ValueResolvers\Like;
 
-class ListPaginatedRequest extends EfficientFormRequest
+class ListPaginatedRequest extends ApiRequest
 {
     public const DEFAULT_PAGE_SIZE = 15;
 

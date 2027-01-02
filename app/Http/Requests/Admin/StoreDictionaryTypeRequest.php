@@ -2,11 +2,11 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Models\DictionaryType;
 use Illuminate\Validation\Rule;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class StoreDictionaryTypeRequest extends EfficientFormRequest
+class StoreDictionaryTypeRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

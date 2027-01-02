@@ -2,11 +2,11 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Support\FileUploadPolicy;
 use Illuminate\Validation\Rule;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class StoreFileRequest extends EfficientFormRequest
+class StoreFileRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

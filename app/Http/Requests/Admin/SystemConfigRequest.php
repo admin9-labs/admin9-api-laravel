@@ -3,15 +3,15 @@
 namespace App\Http\Requests\Admin;
 
 use App\Exceptions\ManagedSystemSettingException;
+use App\Http\Requests\ApiRequest;
 use App\Models\SystemConfig;
 use App\Support\SystemSettings;
 use Illuminate\Support\Facades\Validator as ValidatorFacade;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 use JsonException;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-abstract class SystemConfigRequest extends EfficientFormRequest
+abstract class SystemConfigRequest extends ApiRequest
 {
     private const TYPE_VALUE_MESSAGES = [
         SystemConfig::TYPE_INTEGER => 'The value must be a valid integer for integer configs.',

@@ -2,10 +2,10 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use Illuminate\Validation\Validator;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class InvalidateMemberSessionsRequest extends EfficientFormRequest
+class InvalidateMemberSessionsRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

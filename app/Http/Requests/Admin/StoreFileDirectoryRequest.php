@@ -2,14 +2,14 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Models\FileDirectory;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class StoreFileDirectoryRequest extends EfficientFormRequest
+class StoreFileDirectoryRequest extends ApiRequest
 {
     /** @return array<string, ValidationRule|array<mixed>|string> */
     public function rules(): array

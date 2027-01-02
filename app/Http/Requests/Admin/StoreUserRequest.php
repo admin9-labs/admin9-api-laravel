@@ -2,12 +2,12 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Models\User;
 use App\Support\Security\PasswordPolicy;
 use Illuminate\Validation\Rule;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class StoreUserRequest extends EfficientFormRequest
+class StoreUserRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

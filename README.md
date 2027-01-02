@@ -148,7 +148,7 @@ return new OrderResourceCollection(
 );
 ```
 
-Use separate store and update requests. Check related records inside the write transaction and return a single resource for the saved entity. Test denied access, row visibility, validation and response shapes, then review both generated API documents.
+Use separate store and update requests extending `ApiRequest`. Laravel stops rule validation after the first failing field for these requests. Business checks may add further errors. Check related records inside the write transaction and return a single resource for the saved entity. Test denied access, row visibility, validation and response shapes, then review both generated API documents.
 
 - For business dropdowns, filter **both** dictionary levels via `DictionaryType::active()->where('code', $code)->firstOrFail()->items()->active()->get()`.
 - For settings, fetch the active `SystemConfig` row first. Apply a default only if the row is missing. Otherwise call `$config->resolvedValue()` to preserve explicit `null`, `false` and `0`.

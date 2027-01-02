@@ -16,6 +16,14 @@ class NativePackageIntegrationTest extends TestCase
     use InteractsWithAdminRbac;
     use LazilyRefreshDatabase;
 
+    public function test_invalid_login_reports_only_the_first_failing_field(): void
+    {
+        $this->postJson(ApiRouting::adminPath('/auth/login'), [])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('email')
+            ->assertJsonMissingValidationErrors('password');
+    }
+
     #[DataProvider('invalidBusinessInputs')]
     public function test_early_validation_failures_do_not_pass_unvalidated_values_to_business_checks(string $operation): void
     {

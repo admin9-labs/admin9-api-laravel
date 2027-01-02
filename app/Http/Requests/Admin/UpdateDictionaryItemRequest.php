@@ -2,13 +2,13 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Models\DictionaryItem;
 use App\Models\DictionaryType;
 use App\Rules\JsonEncodable;
 use Illuminate\Validation\Rule;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class UpdateDictionaryItemRequest extends EfficientFormRequest
+class UpdateDictionaryItemRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.
