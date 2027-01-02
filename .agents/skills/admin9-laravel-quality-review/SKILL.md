@@ -13,9 +13,7 @@ Only implement fixes when explicitly requested. If asked to review, fix and veri
 
 Authorized test runs may include automatic migrations in a verified isolated, disposable SQLite test database (`phpunit.xml` defaults to `:memory:`). Check for connection overrides and stop if isolation is uncertain. Outside that exception, migrations and destructive database operations require explicit authorization.
 
-Check command side effects first. In particular, **`composer docs:api:check` and `composer check` rewrite both API documents**. Never run them in read-only work. Before MySQL integration tests, consult [Concurrency](references/review-standard-v1.md#concurrency).
-
-For Laravel PHP work, use `laravel-best-practices` and follow the repository instructions for documentation, testing and Pint. For behavior changes, add or update regression coverage. Verify the affected paths first, broadening only as warranted. Do not let a formatter or generator overwrite unrelated work.
+Check command side effects first. `composer docs:api:check` compares temporary exports without replacing the tracked documents. `composer docs:api` regenerates both files. `composer check` also runs tests and Pint checks. For read-only work, inspect existing artifacts and report any missing runtime evidence.
 
 ## Choose the evidence
 

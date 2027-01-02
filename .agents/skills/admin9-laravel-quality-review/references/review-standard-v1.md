@@ -27,7 +27,7 @@ Compare affected methods, destinations, security, inputs, response schemas and s
 - `system-settings.public` appears in both documents, uses the client origin even in Admin and has no authentication requirement (`app/Support/OpenApi/ApiDocumentRouting.php`, `OpenApiRoutingTest`).
 - Selected PUT operations have PATCH aliases without a new `operationId`. Compare `addPatchAliases` in `app/Support/AdminApiOpenApiContract.php` with `OpenApiDocsTest` before reporting a missing ID.
 
-Read-only: inspect existing JSON, diffs, transformers and assertions. Freshness remains `Unknown` without matching export evidence. In `composer.json`, `docs:api:check` runs `docs:api` **before** `git diff --exit-code` against the index. Only regenerate with authorized writes to both files and a suitable already-migrated database (`README.md`); preserve existing edits. A nonzero diff alone does not identify who changed the contract.
+In read-only reviews, inspect existing JSON, diffs, transformers and assertions. Freshness remains unknown without a matching export check. `composer docs:api:check` compares temporary exports against both working files and fails for missing or stale output. Only regenerate with `composer docs:api` when writes are authorized. Both commands require a suitable migrated database.
 
 ## Concurrency
 
@@ -41,4 +41,4 @@ Look for local or CI results covering the relevant case, revision and database e
 
 Sample representative reads, writes and failure paths across both API boundaries. Follow relevant constraints through migrations, validation, authorization, serialization and tests. Check sensitive data in responses and audit logs, file deletion recovery, queue retries, cache invalidation and scheduled work where applicable. Compare `routes/console.php` and operational guidance in `README.md` with available runtime evidence; a schedule declaration does not show a running worker. Identify what was sampled, inapplicable or unverified.
 
-For schema or data changes, check forward migrations against an existing installation, not just a fresh schema. Check that custom grants and menu bindings survive and that legacy Member tokens can still establish sessions on refresh where relevant (`IntegratedFeatureMigrationsTest`). Distinguish schema rollback from data recovery: recreating the historical media table does not restore its rows. Check backup and restore evidence against `README.md` before claiming reversibility.
+Check the initial 1.0 migrations on a fresh database. For subsequent changes, also verify forward migrations from the applicable baseline. Check custom grants and menu bindings after reseeding and rejection of sessionless member tokens (`IntegratedFeatureMigrationsTest`). Check backup and restore evidence against `README.md` before claiming reversibility.
