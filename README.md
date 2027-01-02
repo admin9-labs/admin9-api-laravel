@@ -32,6 +32,8 @@ composer dev
 
 With the development server running, check `GET /up` for HTTP 200 and open `/docs/client-api` or `/docs/admin-api` to explore the available operations.
 
+Public file URLs default to `APP_URL` followed by `/storage`. Set `FILES_URL` only for a separate file origin or path. If you change `APP_URL`, check for an existing `FILES_URL` override.
+
 `composer dev` runs the HTTP server at `http://localhost:8000`, queue listener, scheduler worker, log tailing, and Vite dev server together for local feedback. When using Herd or Valet, you may override `APP_URL` in your local `.env`, for example with `http://admin9-api-laravel.test`.
 
 ## Local sample accounts
@@ -169,7 +171,7 @@ This checklist is intentionally command/process oriented and does not contain se
 3. **Initialize a fresh database**
    - For a first installation, run `php artisan migrate --force`, then `php artisan db:seed --force` to create roles, permissions and menus. Production seeding creates no sample accounts. Run `php artisan admin:create` from a trusted interactive terminal to create the first super administrator and display the temporary password once.
    - Reseeding fills missing definitions and preserves existing permission metadata, disabled states, reserved role grants and recorded menu deletions. It never resynchronizes an existing `system-admin` role to the full built-in set.
-   - The file API stores public assets on the `public` disk. Run `php artisan storage:link --force` and configure `FILES_URL` for the served storage URL. Changing `FILESYSTEM_DISK` does not change the file API's disk.
+   - The file API stores public assets on the `public` disk. Run `php artisan storage:link --force`. The public URL defaults to `APP_URL` plus `/storage` unless `FILES_URL` is set. Changing `FILESYSTEM_DISK` does not change the file API's disk.
 4. **Cache framework metadata**
    - Run `php artisan config:cache` after production environment variables are present.
    - Run `php artisan route:cache` during deployment and refresh it whenever routes change.

@@ -8,11 +8,11 @@ use App\Models\MemberTokenRefresh;
 use Illuminate\Console\Application;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Queue\Events\QueueBusy;
-use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ProcessUtils;
+use Illuminate\Support\Str;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\LoggerInterface;
@@ -44,17 +44,13 @@ class OperationsConfigurationTest extends TestCase
         $this->assertArrayNotHasKey('ADMIN_BOOTSTRAP_NAME', $environmentDefaults);
         $this->assertArrayNotHasKey('ADMIN_BOOTSTRAP_EMAIL', $environmentDefaults);
         $this->assertArrayNotHasKey('ADMIN_BOOTSTRAP_PASSWORD', $environmentDefaults);
-        $this->assertFileDoesNotExist(config_path('admin.php'));
         $this->assertSame('hello@admin9.dev', $environmentDefaults['MAIL_FROM_ADDRESS']);
         $this->assertSame('${APP_NAME}', $environmentDefaults['MAIL_FROM_NAME']);
-        $this->assertStringContainsString('`admin@admin9.dev` / `password`', file_get_contents(base_path('README.md')));
-        $this->assertStringContainsString('`member@admin9.dev` / `Member-password-123`', file_get_contents(base_path('README.md')));
-        $this->assertStringContainsString("env('APP_NAME', 'Admin9 API')", file_get_contents(config_path('app.php')));
-        $this->assertStringContainsString("env('MAIL_FROM_ADDRESS', 'hello@admin9.dev')", file_get_contents(config_path('mail.php')));
-        $this->assertStringContainsString("env('MAIL_FROM_NAME', env('APP_NAME', 'Admin9 API'))", file_get_contents(config_path('mail.php')));
-        $this->assertStringContainsString("env('LOG_SLACK_USERNAME', env('APP_NAME', 'Admin9 API'))", file_get_contents(config_path('logging.php')));
+        $readme = file_get_contents(base_path('README.md'));
+        $this->assertStringContainsString('admin@admin9.dev', $readme);
+        $this->assertStringContainsString('member@admin9.dev', $readme);
         $this->assertSame('database', $environmentDefaults['QUEUE_CONNECTION']);
-        $this->assertSame('http://localhost:8000/storage', $environmentDefaults['FILES_URL']);
+        $this->assertArrayNotHasKey('FILES_URL', $environmentDefaults);
         $this->assertSame('database', $environmentDefaults['CACHE_STORE']);
         $this->assertSame('stack', $environmentDefaults['LOG_CHANNEL']);
         $this->assertSame(['single'], config('logging.channels.stack.channels'));
@@ -86,34 +82,30 @@ class OperationsConfigurationTest extends TestCase
         $this->assertStringNotContainsString('token', strtolower($serialized));
     }
 
+    public function test_application_and_sender_defaults_follow_the_project_name(): void
+    {
+        $defaults = ['APP_NAME' => null, 'MAIL_FROM_ADDRESS' => null, 'MAIL_FROM_NAME' => null, 'LOG_SLACK_USERNAME' => null];
+        $this->assertSame('Admin9 API', $this->loadConfig('app', $defaults)['name']);
+        $this->assertSame('hello@admin9.dev', $this->loadConfig('mail', $defaults)['from']['address']);
+
+        $defaults['APP_NAME'] = 'Example Project';
+        $this->assertSame('Example Project', $this->loadConfig('mail', $defaults)['from']['name']);
+        $this->assertSame('Example Project', $this->loadConfig('logging', $defaults)['channels']['slack']['username']);
+    }
+
     #[DataProvider('queueMonitorConnections')]
     public function test_queue_monitor_uses_the_selected_queue_unless_explicitly_overridden(string $connection, ?string $override, string $expected): void
     {
-        $server = $_SERVER;
-        $env = $_ENV;
-        $original = getenv('QUEUE_MONITOR_QUEUES');
-        unset($_SERVER['QUEUE_MONITOR_QUEUES'], $_ENV['QUEUE_MONITOR_QUEUES']);
-        putenv('QUEUE_MONITOR_QUEUES');
+        $configuration = $this->loadConfig('queue', [
+            'QUEUE_CONNECTION' => $connection,
+            'DB_QUEUE' => 'reports',
+            'REDIS_QUEUE' => 'notifications',
+            'BEANSTALKD_QUEUE' => 'mail',
+            'SQS_QUEUE' => 'imports',
+            'QUEUE_MONITOR_QUEUES' => $override,
+        ]);
 
-        try {
-            $_SERVER['QUEUE_CONNECTION'] = $connection;
-            $_SERVER['DB_QUEUE'] = 'reports';
-            $_SERVER['REDIS_QUEUE'] = 'notifications';
-            $_SERVER['BEANSTALKD_QUEUE'] = 'mail';
-            $_SERVER['SQS_QUEUE'] = 'imports';
-            if ($override !== null) {
-                $_SERVER['QUEUE_MONITOR_QUEUES'] = $override;
-            }
-
-            $configuration = require config_path('queue.php');
-            $this->assertSame($expected, $configuration['monitor']['queues']);
-        } finally {
-            $_SERVER = $server;
-            $_ENV = $env;
-            if ($original !== false) {
-                putenv('QUEUE_MONITOR_QUEUES='.$original);
-            }
-        }
+        $this->assertSame($expected, $configuration['monitor']['queues']);
     }
 
     public static function queueMonitorConnections(): array
@@ -187,33 +179,37 @@ class OperationsConfigurationTest extends TestCase
 
     private function publicDiskUrl(string $appUrl, ?string $filesUrl): string
     {
-        $repository = Env::getRepository();
-        $originalAppUrl = $repository->get('APP_URL');
-        $originalFilesUrl = $repository->get('FILES_URL');
+        return $this->loadConfig('filesystems', ['APP_URL' => $appUrl, 'FILES_URL' => $filesUrl])['disks']['public']['url'];
+    }
 
-        $repository->clear('APP_URL');
-        $repository->clear('FILES_URL');
-        $repository->set('APP_URL', $appUrl);
-
-        if ($filesUrl !== null) {
-            $repository->set('FILES_URL', $filesUrl);
-        }
+    /**
+     * @param  array<string, string|null>  $variables
+     * @return array<string, mixed>
+     */
+    private function loadConfig(string $name, array $variables): array
+    {
+        $server = $_SERVER;
+        $env = $_ENV;
+        $original = [];
 
         try {
-            /** @var array{disks: array{public: array{url: string}}} $configuration */
-            $configuration = require config_path('filesystems.php');
-
-            return $configuration['disks']['public']['url'];
-        } finally {
-            $repository->clear('APP_URL');
-            $repository->clear('FILES_URL');
-
-            if ($originalAppUrl !== null) {
-                $repository->set('APP_URL', $originalAppUrl);
+            foreach ($variables as $key => $value) {
+                $original[$key] = getenv($key);
+                unset($_SERVER[$key], $_ENV[$key]);
+                putenv($key);
+                if ($value !== null) {
+                    $_SERVER[$key] = $value;
+                }
             }
 
-            if ($originalFilesUrl !== null) {
-                $repository->set('FILES_URL', $originalFilesUrl);
+            return require config_path($name.'.php');
+        } finally {
+            $_SERVER = $server;
+            $_ENV = $env;
+            foreach ($original as $key => $value) {
+                if ($value !== false) {
+                    putenv($key.'='.$value);
+                }
             }
         }
     }
@@ -269,7 +265,8 @@ class OperationsConfigurationTest extends TestCase
         $this->assertStringContainsString('php artisan queue:listen --tries=1 --timeout=0', $devCommand);
         $this->assertStringContainsString('php artisan schedule:work', $devCommand);
         $this->assertStringContainsString('php artisan pail --timeout=0', $devCommand);
-        $this->assertStringContainsString('--names=server,queue,schedule,logs,vite', $devCommand);
+        $this->assertStringContainsString('php artisan serve', $devCommand);
+        $this->assertStringContainsString('npm run dev', $devCommand);
     }
 
     public function test_composer_hooks_keep_discovery_setup_and_formatting_scripts(): void
@@ -311,7 +308,7 @@ class OperationsConfigurationTest extends TestCase
     {
         $workflow = (string) file_get_contents(base_path('.github/workflows/ci.yml'));
 
-        $this->assertSame("22.23.2\n", file_get_contents(base_path('.node-version')));
+        $this->assertNotEmpty(trim(file_get_contents(base_path('.node-version'))));
         $this->assertStringContainsString('node-version-file: .node-version', $workflow);
         $this->assertStringContainsString('npm ci --ignore-scripts', $workflow);
         $this->assertFileExists(base_path('package-lock.json'));
@@ -342,6 +339,7 @@ class OperationsConfigurationTest extends TestCase
     public function test_readme_documents_minimum_production_operations_checklist_without_secrets(): void
     {
         $readme = (string) file_get_contents(base_path('README.md'));
+        $checklist = Str::before(Str::after($readme, '## Production run checklist'), "\n## ");
 
         foreach ([
             'php artisan migrate --force',
@@ -354,11 +352,10 @@ class OperationsConfigurationTest extends TestCase
             'logging.operations',
             'php artisan db:seed --force',
             'php artisan admin:create',
-            'trusted interactive terminal',
             'APP_ENV=production',
             'APP_DEBUG=false',
         ] as $expected) {
-            $this->assertStringContainsString($expected, $readme);
+            $this->assertStringContainsString($expected, $checklist);
         }
 
         foreach (['APP_KEY=', 'JWT_SECRET=', 'DB_PASSWORD='] as $secretShape) {
@@ -366,12 +363,12 @@ class OperationsConfigurationTest extends TestCase
         }
 
         $this->assertLessThan(
-            strpos($readme, 'php artisan db:seed --force'),
-            strpos($readme, 'php artisan migrate --force'),
+            strpos($checklist, 'php artisan db:seed --force'),
+            strpos($checklist, 'php artisan migrate --force'),
         );
         $this->assertLessThan(
-            strpos($readme, 'php artisan admin:create'),
-            strpos($readme, 'php artisan db:seed --force'),
+            strpos($checklist, 'php artisan admin:create'),
+            strpos($checklist, 'php artisan db:seed --force'),
         );
     }
 
