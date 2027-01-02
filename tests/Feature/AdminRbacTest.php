@@ -137,7 +137,7 @@ class AdminRbacTest extends TestCase
         $this->assertSame(1, Menu::query()->count());
         $this->assertModelExists($conflictingMenu);
         $this->assertFalse(Menu::query()->whereNotNull('seed_key')->exists());
-        $this->assertSame(['system.file.update'], Permission::query()->where('guard_name', 'admin')->pluck('name')->all());
+        $this->assertDatabaseCount('permissions', 0);
         $this->assertFalse(Role::query()->where('guard_name', 'admin')->exists());
         $this->assertFalse(User::query()->where('email', 'admin@admin9.dev')->exists());
         $this->assertDatabaseCount('menu_permission', 0);
@@ -402,128 +402,19 @@ class AdminRbacTest extends TestCase
         }
     }
 
-    public function test_forward_migration_removes_legacy_media_resources_and_bindings(): void
+    public function test_seeding_leaves_custom_media_permissions_and_bindings_untouched(): void
     {
-        Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
+        $permission = $this->createAdminPermission('system.media.view');
+        $menu = Menu::factory()->page()->create(['code' => 'system.media']);
+        $menu->permissions()->attach($permission);
+        $role = Role::findOrCreate('project', 'admin');
+        $role->givePermissionTo($permission);
 
-        $system = Menu::query()->where('code', 'system')->firstOrFail();
-        $legacyPermissions = collect(['view', 'create', 'delete'])
-            ->map(fn (string $action): Permission => Permission::query()->create([
-                'name' => "system.media.{$action}",
-                'guard_name' => 'admin',
-                'display_name' => "媒体{$action}",
-                'group' => 'system.media',
-                'description' => 'legacy media permission',
-                'sort' => 900,
-                'is_system' => true,
-                'is_active' => true,
-            ]));
-        $legacyMenu = Menu::query()->create([
-            'parent_id' => $system->id,
-            'name' => '素材管理',
-            'code' => 'system.media',
-            'path' => '/system/media',
-            'component' => 'system/media/index',
-            'type' => Menu::TYPE_PAGE,
-            'sort' => 38,
-            'is_visible' => true,
-            'is_active' => true,
-        ]);
-        $legacyMenu->permissions()->attach($legacyPermissions->firstOrFail());
+        $this->seed(AdminRbacSeeder::class);
 
-        $migration = require database_path('migrations/2026_08_14_163241_remove_obsolete_media_rbac_resources.php');
-        $migration->up();
-        $migration->up();
-        $migration->down();
-
-        $this->assertSame(0, Permission::query()->where('group', 'system.media')->count());
-        $this->assertSame(0, Menu::query()->where('code', 'like', 'system.media%')->count());
-        $this->assertSame(0, DB::table('menu_permission')->where('menu_id', $legacyMenu->id)->count());
-    }
-
-    public function test_forward_media_cleanup_preserves_custom_menu_that_only_reuses_legacy_code(): void
-    {
-        $system = Menu::factory()->directory()->create(['code' => 'custom.system-root']);
-        $legacyPermission = Permission::query()->create([
-            'name' => 'system.media.view',
-            'guard_name' => 'admin',
-            'display_name' => 'Legacy media view',
-            'group' => 'system.media',
-            'description' => 'legacy media permission',
-            'sort' => 900,
-            'is_system' => true,
-            'is_active' => true,
-        ]);
-        $customMenu = Menu::factory()->create([
-            'parent_id' => $system->id,
-            'name' => 'Custom Media Workspace',
-            'code' => 'system.media',
-            'path' => '/custom/media',
-            'component' => 'custom/media/index',
-            'type' => Menu::TYPE_PAGE,
-        ]);
-        $customMenu->permissions()->attach($legacyPermission);
-
-        $migration = require database_path('migrations/2026_08_14_163241_remove_obsolete_media_rbac_resources.php');
-        $migration->up();
-
-        $this->assertDatabaseHas('menus', [
-            'id' => $customMenu->id,
-            'code' => 'system.media',
-            'path' => '/custom/media',
-            'component' => 'custom/media/index',
-        ]);
-        $this->assertDatabaseMissing('permissions', ['id' => $legacyPermission->id]);
-        $this->assertDatabaseMissing('menu_permission', [
-            'menu_id' => $customMenu->id,
-            'permission_id' => $legacyPermission->id,
-        ]);
-    }
-
-    public function test_system_settings_menu_migration_is_replayable_irreversible_and_removes_historical_bindings(): void
-    {
-        Artisan::call('db:seed', ['--class' => AdminRbacSeeder::class]);
-
-        $systemSettingsPage = Menu::query()->where('code', 'system.settings')->firstOrFail();
-        $systemSettingsPage->update(['name' => '系统配置', 'code' => 'system.configs']);
-        $role = Role::query()->where('name', 'system-admin')->where('guard_name', 'admin')->firstOrFail();
-
-        Schema::create('role_menu', function (Blueprint $table): void {
-            $table->foreignId('role_id')->constrained('roles')->cascadeOnDelete();
-            $table->foreignId('menu_id')->constrained('menus')->restrictOnDelete();
-            $table->primary(['role_id', 'menu_id']);
-        });
-
-        try {
-            $obsoleteMenuIds = collect(['create', 'delete'])->map(function (string $action) use ($role, $systemSettingsPage): int {
-                $menu = Menu::query()->create([
-                    'parent_id' => $systemSettingsPage->id,
-                    'name' => $action === 'create' ? '新增' : '删除',
-                    'code' => "system.configs.{$action}",
-                    'type' => Menu::TYPE_BUTTON,
-                    'sort' => $action === 'create' ? 10 : 30,
-                    'is_visible' => false,
-                    'is_active' => true,
-                ]);
-                $permission = Permission::findByName("system.config.{$action}", 'admin');
-                $menu->permissions()->attach($permission);
-                DB::table('role_menu')->insert(['role_id' => $role->id, 'menu_id' => $menu->id]);
-
-                return $menu->id;
-            });
-
-            $migration = require database_path('migrations/2026_08_12_085238_rename_system_config_menu_to_system_settings.php');
-            $migration->up();
-            $migration->up();
-            $migration->down();
-
-            $this->assertSame('系统设置', $systemSettingsPage->refresh()->name);
-            $this->assertSame(0, Menu::query()->whereIn('id', $obsoleteMenuIds)->count());
-            $this->assertSame(0, DB::table('menu_permission')->whereIn('menu_id', $obsoleteMenuIds)->count());
-            $this->assertSame(0, DB::table('role_menu')->whereIn('menu_id', $obsoleteMenuIds)->count());
-        } finally {
-            Schema::dropIfExists('role_menu');
-        }
+        $this->assertNull($menu->refresh()->seed_key);
+        $this->assertTrue($role->refresh()->hasPermissionTo($permission));
+        $this->assertSame([$permission->id], $menu->permissions()->pluck('permissions.id')->all());
     }
 
     public function test_permission_managed_admin_routes_declare_existing_seed_permission_names(): void

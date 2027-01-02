@@ -271,16 +271,13 @@ class RecoverFileDeletionsTest extends TestCase
         }
     }
 
-    public function test_upgrade_preserves_legacy_rows_without_inventing_authorized_requests(): void
+    public function test_missing_deletion_attribution_does_not_imply_authorization(): void
     {
         $this->freezeTime();
-        $migration = require database_path('migrations/2026_10_02_071252_add_deletion_request_to_files_table.php');
-        $migration->down();
         $file = File::factory()->create([
             'deletion_token' => (string) Str::uuid(), 'deletion_started_at' => now()->subMinutes(6),
         ]);
 
-        $migration->up();
         $this->assertModelExists($file);
         $this->assertNull($file->refresh()->deletion_requested_by);
         $this->assertNull($file->deletion_requested_at);

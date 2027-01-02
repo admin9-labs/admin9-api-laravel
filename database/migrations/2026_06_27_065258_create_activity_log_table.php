@@ -13,10 +13,16 @@ class CreateActivityLogTable extends Migration
             $table->string('log_name')->nullable();
             $table->text('description');
             $table->nullableMorphs('subject', 'subject');
+            $table->string('event')->nullable();
             $table->nullableMorphs('causer', 'causer');
             $table->json('properties')->nullable();
+            $table->uuid('batch_uuid')->nullable();
             $table->timestamps();
             $table->index('log_name');
+            $table->index('event');
+            $table->index('created_at');
+            $table->index('subject_id', 'activity_log_subject_id_index');
+            $table->index('causer_id', 'activity_log_causer_id_index');
         });
     }
 

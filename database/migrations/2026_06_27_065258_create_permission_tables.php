@@ -28,7 +28,14 @@ return new class extends Migration
             $table->string('name');
             $table->string('guard_name');
             $table->timestamps();
+            $table->string('display_name')->nullable();
+            $table->string('group')->nullable()->index();
+            $table->text('description')->nullable();
+            $table->unsignedInteger('sort')->default(0)->index();
+            $table->boolean('is_system')->default(false)->index();
+            $table->boolean('is_active')->default(true)->index();
 
+            $table->index(['guard_name', 'group', 'sort', 'name'], 'permissions_guard_group_sort_name_idx');
             $table->unique(['name', 'guard_name']);
         });
 

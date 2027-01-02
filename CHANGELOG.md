@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Initial migrations create the current schema and managed settings directly. Existing projects keep their own migration history.
+
 ## 1.0.1
 
 ### Changed
@@ -8,7 +14,7 @@
 
 ## 1.0.0
 
-This is the first stable API baseline. The changes below are relative to v0.6.4. Read the [upgrade guide](README.md#upgrading-from-v064-to-100) before running migrations.
+See the [release notes](docs/release-v1.0.0.md) for projects based on internal builds.
 
 ### Added
 
@@ -22,7 +28,7 @@ This is the first stable API baseline. The changes below are relative to v0.6.4.
 - Send `permission_ids` and `role_ids` as arrays of unique positive integers. Menu management returns flat records with `permissions`. Navigation returns a tree without grant details.
 - Filter files with `types[]`, submit each permitted upload type as `allowed_types[]`, and keep file IDs for editing and deletion.
 - Members with tokens lacking `sid` must sign in again. Missing member names return `null` in both APIs.
-- Update [permission names and menu codes](README.md#identifiers-and-grants). Editing an administrator profile no longer grants password reset access.
+- Update [permission names and menu codes](docs/release-v1.0.0.md#identifier-reference). Editing an administrator profile no longer grants password reset access.
 
 ### Changed
 
@@ -45,7 +51,3 @@ This is the first stable API baseline. The changes below are relative to v0.6.4.
 - Login rechecks current account credentials under lock. Protected administrator changes recheck privileges in the write transaction.
 - Admin logout and refresh report unconfirmed revocation. Audit redaction covers nested metadata and signed URLs. SQL diagnostics exclude sensitive tables.
 - Updated the locked versions of `egulias/email-validator`, `league/commonmark`, `nesbot/carbon` and `nette/utils`.
-
-### Upgrade
-
-Rehearse the two forward-only permission migrations on a restored backup. Review custom roles and direct grants, then regenerate both API clients. If recovery is necessary, restore the matching application, database, files and keys. The migration rollback methods cannot restore the previous grants.

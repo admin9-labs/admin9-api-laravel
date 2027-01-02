@@ -17,20 +17,10 @@ return new class extends Migration
             $table->unique(['scope_key', 'name'], 'file_directories_scope_name_unique');
             $table->index(['parent_id', 'id']);
         });
-
-        Schema::table('files', function (Blueprint $table): void {
-            $table->foreignId('directory_id')->nullable()->constrained('file_directories')->restrictOnDelete();
-            $table->index(['directory_id', 'id']);
-        });
     }
 
     public function down(): void
     {
-        Schema::table('files', function (Blueprint $table): void {
-            $table->dropForeign(['directory_id']);
-            $table->dropIndex(['directory_id', 'id']);
-            $table->dropColumn('directory_id');
-        });
         Schema::dropIfExists('file_directories');
     }
 };

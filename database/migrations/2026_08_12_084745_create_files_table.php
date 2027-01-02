@@ -26,11 +26,16 @@ return new class extends Migration
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->uuid('deletion_token')->nullable();
             $table->timestamp('deletion_started_at')->nullable();
+            $table->unsignedBigInteger('deletion_requested_by')->nullable();
+            $table->timestamp('deletion_requested_at')->nullable();
+            $table->foreignId('directory_id')->nullable()->constrained('file_directories')->restrictOnDelete();
             $table->timestamps();
 
             $table->unique(['disk', 'path']);
             $table->index(['type', 'id']);
             $table->index(['deletion_token', 'id']);
+            $table->index(['deletion_started_at', 'id']);
+            $table->index(['directory_id', 'id']);
         });
     }
 

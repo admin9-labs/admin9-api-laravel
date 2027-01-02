@@ -8,4 +8,4 @@ Check out `v1.0.1` and run `composer install` using your usual deployment flags.
 
 The [client](client-api.json) and [admin](admin-api.json) OpenAPI documents are unchanged. Keep `API_VERSION` at its default of `1.0.0`.
 
-For earlier versions, follow the [v0.6.4 upgrade guide](../README.md#upgrading-from-v064-to-100) first.
+These instructions apply to the two tags. For the consolidated migrations after `v1.0.1`, see the [fresh installation guidance](../README.md#local-development). Existing projects should keep their own migrations.

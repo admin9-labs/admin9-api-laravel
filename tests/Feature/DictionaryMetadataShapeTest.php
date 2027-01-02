@@ -126,7 +126,7 @@ class DictionaryMetadataShapeTest extends TestCase
         $this->assertStringContainsString('private', DB::table('activity_log')->where('id', $history)->value('properties'));
     }
 
-    public function test_historical_nul_keys_keep_siblings_and_audit_redaction_but_new_writes_are_rejected(): void
+    public function test_stored_nul_keys_keep_siblings_and_audit_redaction_but_api_writes_are_rejected(): void
     {
         $this->withToken($this->managerTokenFor([
             'system.dictionary.create', 'system.dictionary.view', 'system.dictionary.update', 'system.activity-log.view',
@@ -138,7 +138,7 @@ class DictionaryMetadataShapeTest extends TestCase
             'empty' => new stdClass, 'map' => (object) ['a', 'b'], 'nested' => [["\0label" => 2]],
         ];
         $row = DB::table('dictionary_items')->where('id', $item->id);
-        $row->update(['meta' => json_encode($meta, JSON_THROW_ON_ERROR)]);
+        $item->update(['meta' => $meta]);
         $properties = ['attributes' => ['meta' => $meta, 'name' => 'History'], 'old' => ['meta' => json_encode($meta, JSON_THROW_ON_ERROR)]];
         $id = DB::table('activity_log')->insertGetId([
             'log_name' => 'admin', 'description' => 'Existing', 'subject_type' => $item->getMorphClass(), 'subject_id' => $item->id,
