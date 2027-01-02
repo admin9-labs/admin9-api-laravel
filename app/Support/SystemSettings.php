@@ -8,8 +8,6 @@ use Illuminate\Support\Facades\DB;
 
 final class SystemSettings
 {
-    public const IDENTITY_GROUP = 'system.identity';
-
     public const BRANDING_GROUP = 'system.branding';
 
     public const SYSTEM_NAME_KEY = 'system.identity.name';
@@ -78,16 +76,8 @@ final class SystemSettings
             ->keyBy('key');
 
         return [
-            'basic' => [
-                'system_name' => $configs->get(self::SYSTEM_NAME_KEY)?->value,
-                'copyright' => $configs->get(self::COPYRIGHT_KEY)?->value,
-                'icp_filing_number' => $configs->get(self::ICP_FILING_NUMBER_KEY)?->value,
-            ],
-            'branding' => collect(self::BRANDING_FIELDS)
-                ->mapWithKeys(fn (string $key, string $field): array => [
-                    $field => $configs->get($key)?->value,
-                ])
-                ->all(),
+            'basic' => array_map(fn (string $key): ?string => $configs->get($key)?->value, self::BASIC_FIELDS),
+            'branding' => array_map(fn (string $key): ?string => $configs->get($key)?->value, self::BRANDING_FIELDS),
         ];
     }
 
@@ -96,13 +86,7 @@ final class SystemSettings
      */
     public function updateBasic(array $values): void
     {
-        DB::transaction(function () use ($values): void {
-            $configs = $this->lockedConfigs(array_values(self::BASIC_FIELDS));
-
-            foreach (self::BASIC_FIELDS as $field => $key) {
-                $configs->get($key)?->update(['value' => $values[$field]]);
-            }
-        }, attempts: 3);
+        $this->updateFields(self::BASIC_FIELDS, $values);
     }
 
     /**
@@ -110,13 +94,20 @@ final class SystemSettings
      */
     public function updateBranding(array $values): void
     {
-        DB::transaction(function () use ($values): void {
-            $configs = $this->lockedConfigs(array_values(self::BRANDING_FIELDS));
+        $this->updateFields(self::BRANDING_FIELDS, $values);
+    }
 
-            foreach (self::BRANDING_FIELDS as $field => $key) {
-                $configs->get($key)?->update([
-                    'value' => $values[$field],
-                ]);
+    /**
+     * @param  array<string, string>  $fields
+     * @param  array<string, string|null>  $values
+     */
+    private function updateFields(array $fields, array $values): void
+    {
+        DB::transaction(function () use ($fields, $values): void {
+            $configs = $this->lockedConfigs(array_values($fields));
+
+            foreach ($fields as $field => $key) {
+                $configs->get($key)->update(['value' => $values[$field]]);
             }
         }, attempts: 3);
     }

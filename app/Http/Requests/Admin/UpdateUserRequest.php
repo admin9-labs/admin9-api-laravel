@@ -2,12 +2,12 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Models\User;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class UpdateUserRequest extends EfficientFormRequest
+class UpdateUserRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

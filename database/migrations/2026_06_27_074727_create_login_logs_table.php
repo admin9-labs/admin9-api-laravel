@@ -24,6 +24,9 @@ return new class extends Migration
             $table->string('request_id')->nullable()->index();
             $table->json('context')->nullable();
             $table->timestamps();
+
+            $table->index('created_at');
+            $table->index('subject_id', 'login_logs_subject_id_index');
         });
     }
 

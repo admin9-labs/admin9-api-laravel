@@ -2,10 +2,10 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Support\Security\PasswordPolicy;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class ResetMemberPasswordRequest extends EfficientFormRequest
+class ResetMemberPasswordRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

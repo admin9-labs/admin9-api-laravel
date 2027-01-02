@@ -2,13 +2,13 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Rules\AssignmentIdList;
 use Illuminate\Foundation\Http\Attributes\FailOnUnknownFields;
 use Illuminate\Validation\Validator;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
 #[FailOnUnknownFields]
-class SyncUserRolesRequest extends EfficientFormRequest
+class SyncUserRolesRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

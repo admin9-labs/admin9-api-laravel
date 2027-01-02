@@ -2,16 +2,16 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Rules\AssignmentIdList;
 use App\Support\Admin\ReservedAdminRole;
 use Illuminate\Foundation\Http\Attributes\FailOnUnknownFields;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 use Spatie\Permission\Models\Role;
 
 #[FailOnUnknownFields]
-class StoreRoleRequest extends EfficientFormRequest
+class StoreRoleRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

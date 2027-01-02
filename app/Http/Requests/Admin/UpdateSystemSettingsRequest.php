@@ -2,10 +2,10 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use Illuminate\Validation\Validator;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-abstract class UpdateSystemSettingsRequest extends EfficientFormRequest
+abstract class UpdateSystemSettingsRequest extends ApiRequest
 {
     /**
      * @return array<int, callable(Validator): void>

@@ -11,6 +11,7 @@ use App\Models\Permission;
 use App\Support\ApiRouting;
 use Database\Seeders\AdminRbacSeeder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Spatie\Permission\Models\Role;
@@ -26,56 +27,47 @@ class IntegratedFeatureMigrationsTest extends TestCase
         $this->artisan('migrate:fresh', ['--force' => true])->assertSuccessful();
     }
 
-    public function test_permission_rollback_preserves_seeded_menu_bindings_and_role_grants(): void
+    public function test_file_update_permission_is_seeded_once_with_the_menu_and_role_grants(): void
+    {
+        $this->assertDatabaseMissing('permissions', ['name' => 'system.file.update']);
+        $this->seed(AdminRbacSeeder::class);
+        $this->seed(AdminRbacSeeder::class);
+
+        $permission = Permission::query()->where('name', 'system.file.update')->sole();
+        $this->assertSame('system.files.update', $permission->menus()->sole()->code);
+        $this->assertTrue(Role::findByName('system-admin', 'admin')->hasPermissionTo($permission));
+    }
+
+    public function test_reseeding_preserves_custom_file_grants_and_revocations(): void
     {
         $this->seed(AdminRbacSeeder::class);
         $permission = Permission::query()->where('name', 'system.file.update')->sole();
-        $menuIds = $permission->menus()->pluck('menus.id')->all();
-        $this->assertNotEmpty($menuIds);
-        $role = Role::findByName('system-admin', 'admin');
-        $migration = require database_path('migrations/2026_10_02_093419_add_file_update_permission.php');
-
-        $migration->down();
-
-        $this->assertModelExists($permission);
-        $this->assertSame($menuIds, $permission->menus()->pluck('menus.id')->all());
-        $this->assertTrue($role->hasPermissionTo('system.file.update'));
-    }
-
-    public function test_permission_upgrade_and_rollback_preserve_preexisting_custom_configuration(): void
-    {
-        $permission = Permission::query()->where('name', 'system.file.update')->sole();
-        $permission->forceFill(['display_name' => 'Custom move permission', 'is_system' => false])->save();
+        $permission->update(['display_name' => 'Custom move permission']);
         $customRole = Role::findOrCreate('custom-files', 'admin');
         $customRole->givePermissionTo($permission);
-        $systemRole = Role::findOrCreate('system-admin', 'admin');
-        $migration = require database_path('migrations/2026_10_02_093419_add_file_update_permission.php');
+        $systemRole = Role::findByName('system-admin', 'admin');
+        $systemRole->revokePermissionTo($permission);
 
-        $migration->up();
-        $migration->up();
-        $migration->down();
+        $this->seed(AdminRbacSeeder::class);
 
         $this->assertSame('Custom move permission', $permission->refresh()->display_name);
-        $this->assertFalse($permission->is_system);
-        $this->assertTrue($customRole->hasPermissionTo($permission));
-        $this->assertTrue($systemRole->hasPermissionTo($permission));
-        $this->assertSame(1, Permission::query()->where('name', 'system.file.update')->count());
+        $this->assertTrue($customRole->refresh()->hasPermissionTo($permission));
+        $this->assertFalse($systemRole->refresh()->hasPermissionTo($permission));
     }
 
-    public function test_directory_schema_round_trip_preserves_file_metadata(): void
+    public function test_fresh_install_supports_unassigned_and_grouped_files_and_rolls_back_in_dependency_order(): void
     {
-        $file = File::factory()->create(['directory_id' => FileDirectory::factory()->create()->id]);
-        $attributes = $file->refresh()->getRawOriginal();
-        unset($attributes['directory_id']);
-        $migration = require database_path('migrations/2026_10_02_093418_create_file_directories_table.php');
-
-        $migration->down();
-        $this->assertSame($attributes, $file->refresh()->getRawOriginal());
-        $migration->up();
-
-        $this->assertModelExists($file);
+        $file = File::factory()->create();
         $this->assertNull($file->refresh()->directory_id);
-        $this->assertSame(0, FileDirectory::query()->count());
+        $directory = FileDirectory::factory()->create();
+        $file->directory()->associate($directory)->save();
+        $this->assertTrue($file->refresh()->directory->is($directory));
+
+        $this->artisan('migrate:rollback', ['--force' => true])->assertSuccessful();
+        $this->assertFalse(Schema::hasTable('files'));
+        $this->assertFalse(Schema::hasTable('file_directories'));
+        $this->artisan('migrate', ['--force' => true])->assertSuccessful();
+        $this->assertDatabaseCount('file_directories', 0);
     }
 
     public function test_session_schema_upgrade_preserves_members_and_requires_a_new_login_for_tokens_without_sid(): void

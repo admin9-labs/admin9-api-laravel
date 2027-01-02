@@ -2,10 +2,10 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Http\Requests\ApiRequest;
 use Illuminate\Contracts\Validation\ValidationRule;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class LoginRequest extends EfficientFormRequest
+class LoginRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

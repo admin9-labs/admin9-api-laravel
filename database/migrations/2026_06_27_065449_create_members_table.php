@@ -17,6 +17,7 @@ return new class extends Migration
             $table->string('email')->nullable()->unique();
             $table->string('mobile')->nullable()->unique();
             $table->string('password');
+            $table->unsignedInteger('auth_version')->default(1);
             $table->boolean('is_active')->default(true)->index();
             $table->rememberToken();
             $table->timestamp('last_login_at')->nullable();

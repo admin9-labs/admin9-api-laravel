@@ -29,7 +29,10 @@ class RateLimitContractTest extends TestCase
                 ->assertJsonPath('message', 'Invalid credentials');
         }
 
-        $this->assertRateLimited($this->postMemberLogin('192.0.2.10'));
+        $this->withHeader('Origin', 'https://client.example.test');
+        $response = $this->postMemberLogin('192.0.2.10');
+        $this->assertRateLimited($response);
+        $response->assertHeader('Access-Control-Expose-Headers', 'Retry-After');
     }
 
     public function test_member_login_rate_limit_is_isolated_by_client_ip(): void

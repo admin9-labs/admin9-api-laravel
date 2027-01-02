@@ -2,13 +2,13 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\ApiRequest;
 use App\Models\Member;
 use App\Rules\NotEmailAddress;
 use App\Support\Security\PasswordPolicy;
 use Illuminate\Validation\Rule;
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
 
-class StoreMemberRequest extends EfficientFormRequest
+class StoreMemberRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.

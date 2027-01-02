@@ -11,9 +11,5 @@ return [
         ],
     ],
 
-    'scene_form_request' => [
-        'enabled' => true,
-    ],
-
     'filter' => ['enabled' => false],
 ];

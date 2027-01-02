@@ -2,9 +2,9 @@
 
 namespace App\Http\Requests\Admin;
 
-use Mitoop\LaravelEfficientFormRequest\EfficientFormRequest;
+use App\Http\Requests\ApiRequest;
 
-class UpdateMemberStatusRequest extends EfficientFormRequest
+class UpdateMemberStatusRequest extends ApiRequest
 {
     /**
      * Get the validation rules that apply to the request.
