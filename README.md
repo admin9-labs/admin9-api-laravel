@@ -2,9 +2,9 @@
 
 Admin9 API Laravel is a lightweight starting point for Laravel 13 projects that need a member API and an administration API. It includes JWT sessions, roles and permissions, menus, file management, dictionaries, settings and audit logs. Add application features with Laravel routes, Form Requests, Eloquent and API Resources.
 
-**Latest tag `v1.0.1`** · [Changelog](CHANGELOG.md) · [Release notes](docs/release-v1.0.1.md) · [Client OpenAPI](docs/client-api.json) · [Admin OpenAPI](docs/admin-api.json) · [MIT license](LICENSE)
+**v1.0.0** · [Release notes](docs/release-v1.0.0.md) · [Changelog](CHANGELOG.md) · [Client OpenAPI](docs/client-api.json) · [Admin OpenAPI](docs/admin-api.json) · [MIT license](LICENSE)
 
-**Use a fresh database.** This branch consolidates the migrations after `v1.0.1` into a fresh-install schema. Projects based on earlier internal builds should keep their own migration history. Do not run `composer setup` against an existing installation.
+**Use a fresh database.** The 1.0 migrations create the initial schema. Existing projects should keep their own migration history. Do not run `composer setup` against an existing installation.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ Run `composer check-platform-reqs --lock` to check the PHP extensions required b
 
 ## Local development
 
-For the tagged source, check out `v1.0.1`. For the changes listed under Unreleased, use the current branch. Open the project directory containing `composer.json`. If you extracted an archive, keep hidden files and directories, including `.env.example` and `.github`.
+Start with a clean copy of the `v1.0.0` source and open the directory containing `composer.json`. If you extracted an archive, keep hidden files and directories, including `.env.example` and `.github`.
 
 The sample environment uses SQLite. Check that the environment points to a disposable development database and isolated cache and storage. Make `storage/` and `bootstrap/cache/` writable. In a fresh local copy, run these commands in order.
 
