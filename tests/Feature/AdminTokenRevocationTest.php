@@ -31,13 +31,14 @@ class AdminTokenRevocationTest extends TestCase
             'email' => $user->email, 'password' => 'password',
         ])->assertOk()->json('data.access_token');
         $store->tokenKey = app(JWT::class)->manager()->decode(new Token($token), false)->get('jti');
-        $headers = ['Authorization' => 'Bearer '.$token];
+        $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => 'https://admin.example.test'];
         $uri = ApiRouting::adminPath('/auth/'.$action);
         $success = ['guard' => 'admin', 'event' => $action, 'successful' => true];
 
         $this->postJson($uri, headers: $headers)
             ->assertServiceUnavailable()
             ->assertHeader('Retry-After', '1')
+            ->assertHeader('Access-Control-Expose-Headers', 'Retry-After')
             ->assertJsonPath('code', 503)
             ->assertJsonPath('success', false)
             ->assertJsonMissingPath('data.access_token');

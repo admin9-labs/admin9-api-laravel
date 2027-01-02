@@ -7,6 +7,7 @@
 - Initial migrations create the current schema and managed settings directly. Existing projects keep their own migration history.
 - API requests use Laravel's native validation through `ApiRequest`. Projects using Mitoop scene requests must keep their own dependency.
 - Public file URLs follow `APP_URL` unless `FILES_URL` is set.
+- Cross-origin clients can read `Retry-After` on throttled and temporarily unavailable responses.
 
 ## 1.0.1
 
